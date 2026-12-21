@@ -15,11 +15,13 @@ import android.util.Log
 import android.util.Size
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.MediaStoreOutputOptions
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
@@ -29,6 +31,7 @@ import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -40,12 +43,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.joshi.pixelcam.ui.theme.MatrixBg
 import dev.joshi.pixelcam.ui.theme.MatrixGreen
+import dev.joshi.pixelcam.utils.PixelArtProcessor
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -74,16 +81,20 @@ fun CameraViewfinder(
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
 
+    var liveRetroBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
     val executor = remember { Executors.newSingleThreadExecutor() }
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
 
     DisposableEffect(Unit) {
         onDispose {
             executor.shutdown()
+            analysisExecutor.shutdown()
         }
     }
 
-    // Bind Camera Lifecycle dynamically based on photo vs video mode & resolution
-    LaunchedEffect(lensFacing, isVideoMode, targetResolutionSize) {
+    // Bind Camera Lifecycle dynamically based on photo vs video mode, resolution, and live retro filter
+    LaunchedEffect(lensFacing, isVideoMode, targetResolutionSize, isRetroMatrixEnabled) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         cameraProviderFuture.addListener({
             val cameraProvider = cameraProviderFuture.get()
@@ -99,18 +110,76 @@ fun CameraViewfinder(
                     preview.setSurfaceProvider(pv.surfaceProvider)
                 }
 
+                // ImageAnalysis for Real-Time Live Retro Matrix Viewfinder Preview
+                val imageAnalysis = if (isRetroMatrixEnabled) {
+                    ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                        .build().also { analysis ->
+                            var isProcessing = false
+                            analysis.setAnalyzer(analysisExecutor) { imageProxy ->
+                                if (isProcessing) {
+                                    imageProxy.close()
+                                    return@setAnalyzer
+                                }
+                                isProcessing = true
+                                try {
+                                    val rotationDegrees = imageProxy.imageInfo.rotationDegrees
+                                    val bmp = imageProxy.toBitmap()
+                                    val matrix = Matrix().apply {
+                                        postRotate(rotationDegrees.toFloat())
+                                        if (lensFacing == CameraSelector.LENS_FACING_FRONT) {
+                                            postScale(-1f, 1f)
+                                        }
+                                    }
+                                    val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
+                                    val retroFrame = PixelArtProcessor.processRetroLcdPhoto(
+                                        source = rotated,
+                                        pixelWidth = 140, // Fast downsampling for fluid 30-60 FPS live preview
+                                        applyMatrixPalette = true
+                                    )
+                                    ContextCompat.getMainExecutor(context).execute {
+                                        liveRetroBitmap = retroFrame
+                                    }
+                                } catch (e: Exception) {
+                                    Log.e("CameraViewfinder", "Error analyzing live frame", e)
+                                } finally {
+                                    imageProxy.close()
+                                    isProcessing = false
+                                }
+                            }
+                        }
+                } else {
+                    liveRetroBitmap = null
+                    null
+                }
+
                 if (isVideoMode) {
+                    val qualitySelector = QualitySelector.from(
+                        Quality.HIGHEST,
+                        FallbackStrategy.higherQualityOrLowerThan(Quality.SD)
+                    )
                     val recorder = Recorder.Builder()
-                        .setQualitySelector(QualitySelector.from(Quality.HIGHEST))
+                        .setQualitySelector(qualitySelector)
                         .build()
                     val vCapture = VideoCapture.withOutput(recorder)
 
-                    val boundCamera = cameraProvider.bindToLifecycle(
-                        lifecycleOwner,
-                        cameraSelector,
-                        preview,
-                        vCapture
-                    )
+                    val boundCamera = if (imageAnalysis != null) {
+                        cameraProvider.bindToLifecycle(
+                            lifecycleOwner,
+                            cameraSelector,
+                            preview,
+                            vCapture,
+                            imageAnalysis
+                        )
+                    } else {
+                        cameraProvider.bindToLifecycle(
+                            lifecycleOwner,
+                            cameraSelector,
+                            preview,
+                            vCapture
+                        )
+                    }
                     camera = boundCamera
                     imageCapture = null
                     videoCapture = vCapture
@@ -126,12 +195,22 @@ fun CameraViewfinder(
 
                     val capture = captureBuilder.build()
 
-                    val boundCamera = cameraProvider.bindToLifecycle(
-                        lifecycleOwner,
-                        cameraSelector,
-                        preview,
-                        capture
-                    )
+                    val boundCamera = if (imageAnalysis != null) {
+                        cameraProvider.bindToLifecycle(
+                            lifecycleOwner,
+                            cameraSelector,
+                            preview,
+                            capture,
+                            imageAnalysis
+                        )
+                    } else {
+                        cameraProvider.bindToLifecycle(
+                            lifecycleOwner,
+                            cameraSelector,
+                            preview,
+                            capture
+                        )
+                    }
                     camera = boundCamera
                     imageCapture = capture
                     videoCapture = null
@@ -185,14 +264,24 @@ fun CameraViewfinder(
             }
         )
 
+        // REAL-TIME LIVE RETRO MATRIX PREVIEW LAYER
+        if (isRetroMatrixEnabled && liveRetroBitmap != null) {
+            Image(
+                bitmap = liveRetroBitmap!!.asImageBitmap(),
+                contentDescription = "Live Retro Matrix Preview",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.None
+            )
+        }
+
         if (isRetroMatrixEnabled) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                // Matrix phosphor green overlay layer
                 drawRect(
-                    color = MatrixBg.copy(alpha = 0.35f)
+                    color = MatrixBg.copy(alpha = 0.15f)
                 )
                 drawRect(
-                    color = MatrixGreen.copy(alpha = 0.22f),
+                    color = MatrixGreen.copy(alpha = 0.12f),
                     blendMode = BlendMode.Screen
                 )
             }
@@ -273,39 +362,49 @@ fun startVideoRecording(
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
     ) {
-        pendingRecording.withAudioEnabled()
+        try {
+            pendingRecording.withAudioEnabled()
+        } catch (e: Exception) {
+            Log.w("CameraViewfinder", "Could not enable audio recording", e)
+            pendingRecording
+        }
     } else {
         pendingRecording
     }
 
-    return recordingWithAudio.start(ContextCompat.getMainExecutor(context)) { recordEvent ->
-        when (recordEvent) {
-            is VideoRecordEvent.Finalize -> {
-                if (!recordEvent.hasError()) {
-                    val uri = recordEvent.outputResults.outputUri
-                    Log.d("CameraViewfinder", "Video recorded successfully: $uri")
-                    try {
-                        val projection = arrayOf(MediaStore.Video.Media.DATA)
-                        context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
-                            if (cursor.moveToFirst()) {
-                                val colIdx = cursor.getColumnIndex(MediaStore.Video.Media.DATA)
-                                if (colIdx != -1) {
-                                    val path = cursor.getString(colIdx)
-                                    if (!path.isNullOrEmpty()) {
-                                        MediaScannerConnection.scanFile(context.applicationContext, arrayOf(path), null, null)
+    return try {
+        recordingWithAudio.start(ContextCompat.getMainExecutor(context)) { recordEvent ->
+            when (recordEvent) {
+                is VideoRecordEvent.Finalize -> {
+                    if (!recordEvent.hasError()) {
+                        val uri = recordEvent.outputResults.outputUri
+                        Log.d("CameraViewfinder", "Video recorded successfully: $uri")
+                        try {
+                            val projection = arrayOf(MediaStore.Video.Media.DATA)
+                            context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                                if (cursor.moveToFirst()) {
+                                    val colIdx = cursor.getColumnIndex(MediaStore.Video.Media.DATA)
+                                    if (colIdx != -1) {
+                                        val path = cursor.getString(colIdx)
+                                        if (!path.isNullOrEmpty()) {
+                                            MediaScannerConnection.scanFile(context.applicationContext, arrayOf(path), null, null)
+                                        }
                                     }
                                 }
                             }
+                        } catch (e: Exception) {
+                            Log.w("CameraViewfinder", "MediaScanner video scan failed", e)
                         }
-                    } catch (e: Exception) {
-                        Log.w("CameraViewfinder", "MediaScanner video scan failed", e)
+                        onRecordingFinished(uri)
+                    } else {
+                        Log.e("CameraViewfinder", "Video recording failed with error code: ${recordEvent.error}")
+                        onRecordingFinished(null)
                     }
-                    onRecordingFinished(uri)
-                } else {
-                    Log.e("CameraViewfinder", "Video recording failed with error code: ${recordEvent.error}")
-                    onRecordingFinished(null)
                 }
             }
         }
+    } catch (e: Exception) {
+        Log.e("CameraViewfinder", "Failed to start video recording", e)
+        null
     }
 }
