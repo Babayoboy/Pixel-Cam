@@ -42,6 +42,7 @@ fun CameraViewfinderOverlay(
     thumbnailBitmap: Bitmap? = null,
     isRecording: Boolean = false,
     recordingTimeText: String = "00:00",
+    timerCountdownText: String? = null,
     onTapToFocus: (Offset) -> Unit = {},
     onResolutionClick: () -> Unit = {},
     onThumbnailClick: () -> Unit = {},
@@ -110,6 +111,29 @@ fun CameraViewfinderOverlay(
                 size = Size(boxSize, boxSize),
                 style = Stroke(width = 2.dp.toPx())
             )
+        }
+
+        // Center Countdown Display Box for Self-Timer
+        if (!timerCountdownText.isNullOrEmpty()) {
+            PixelBox(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(90.dp),
+                contentPadding = 0.dp
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = timerCountdownText,
+                        color = MatrixGreenBright,
+                        fontSize = 48.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
 
         // Top-Center Video Recording Indicator

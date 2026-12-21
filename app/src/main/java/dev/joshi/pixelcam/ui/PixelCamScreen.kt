@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,7 @@ import dev.joshi.pixelcam.ui.theme.PixelCamTheme
 import dev.joshi.pixelcam.utils.CameraResolutionUtils
 import dev.joshi.pixelcam.utils.PixelArtProcessor
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
@@ -67,11 +69,31 @@ fun PixelCamScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
 
     // Camera & UI State
     var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
     var flashState by remember { mutableStateOf(FlashState.OFF) }
     var isHdrOn by remember { mutableStateOf(value = true) }
+
+    // Aspect Ratio State
+    var aspectRatioIndex by remember { mutableIntStateOf(0) }
+    val aspectRatios = listOf("3:4", "1:1", "16:9")
+    val currentAspectRatio = aspectRatios[aspectRatioIndex]
+    val aspectFloat = when (currentAspectRatio) {
+        "3:4" -> 3f / 4f
+        "1:1" -> 1f / 1f
+        "16:9" -> 16f / 9f
+        else -> 3f / 4f
+    }
+
+    // Self-Timer State
+    var timerIndex by remember { mutableIntStateOf(0) }
+    val timerOptions = listOf("OFF", "3S", "5S", "10S")
+    val timerSecondsList = listOf(0, 3, 5, 10)
+    val currentTimerOption = timerOptions[timerIndex]
+    var countdownValue by remember { mutableStateOf<Int?>(null) }
+    var isTimerRunning by remember { mutableStateOf(false) }
 
     // Modes: RETRO, PHOTO, VIDEO, and RETRO VIDEO
     var currentModeIndex by remember { mutableIntStateOf(0) }
@@ -95,7 +117,7 @@ fun PixelCamScreen(
     val isos = listOf("ISO 100", "ISO 200", "ISO 400", "ISO 800", "ISO AUTO")
 
     var evIndex by remember { mutableIntStateOf(2) } // default +0.0
-    val evValues = listOf("EV -1.0", "EV -0.5", "EV +0.0", "EV +0.5", "EV +1.0")
+    val evValues = listOf("EV -2.0", "EV -1.0", "EV +0.0", "EV +1.0", "EV +2.0")
     val evIndexes = listOf(-2, -1, 0, 1, 2)
 
     var wbIndex by remember { mutableIntStateOf(0) }
@@ -151,6 +173,8 @@ fun PixelCamScreen(
             // 1. Top Header Bar
             TopHeaderBar(
                 currentMode = currentMode,
+                aspectRatioText = currentAspectRatio,
+                timerText = currentTimerOption,
                 flashState = flashState,
                 isHdrOn = isHdrOn,
                 onModeClick = {
@@ -160,6 +184,12 @@ fun PixelCamScreen(
                         isRecording = false
                     }
                     currentModeIndex = (currentModeIndex + 1) % modes.size
+                },
+                onAspectClick = {
+                    aspectRatioIndex = (aspectRatioIndex + 1) % aspectRatios.size
+                },
+                onTimerClick = {
+                    timerIndex = (timerIndex + 1) % timerOptions.size
                 },
                 onFlashClick = {
                     flashState = when (flashState) {
@@ -173,7 +203,7 @@ fun PixelCamScreen(
                 }
             )
 
-            // 2. Viewfinder Main Area (Centered with 3:4 Aspect Ratio)
+            // 2. Viewfinder Main Area (Centered with Dynamic Aspect Ratio)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -184,7 +214,7 @@ fun PixelCamScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
-                        .aspectRatio(3f / 4f)
+                        .aspectRatio(aspectFloat)
                         .border(1.5.dp, MatrixGreen)
                         .clipToBounds()
                 ) {
@@ -208,6 +238,7 @@ fun PixelCamScreen(
                         thumbnailBitmap = capturedPhoto,
                         isRecording = isRecording,
                         recordingTimeText = recordingTimeText,
+                        timerCountdownText = countdownValue?.toString(),
                         onResolutionClick = {
                             resolutionIndex = (resolutionIndex + 1) % supportedResolutions.size
                         },
@@ -251,7 +282,7 @@ fun PixelCamScreen(
                     isoIndex = (isoIndex + 1) % isos.size
                 },
                 onEvClick = {
-                    evIndex = (evIndex + 1) % isos.size
+                    evIndex = (evIndex + 1) % evValues.size
                 },
                 onWbClick = {
                     wbIndex = (wbIndex + 1) % wbValues.size
@@ -307,26 +338,44 @@ fun PixelCamScreen(
                                 }
                             }
                         } else {
-                            isShutterFlashing = true
-                            capturePhoto(context, lensFacing, imageCaptureRef) { rawBitmap ->
-                                val isRetroMode = currentMode.contains("RETRO")
-                                val pixelWidth = if (isRetroMode) 260 else 360
-                                val targetSize = currentResolutionOption.size
-                                val processedBitmap = PixelArtProcessor.processRetroLcdPhoto(
-                                    source = rawBitmap,
-                                    pixelWidth = pixelWidth,
-                                    applyMatrixPalette = isRetroMode,
-                                    targetWidth = targetSize.width,
-                                    targetHeight = targetSize.height
-                                )
-                                val savedUri = PixelArtProcessor.saveBitmapToGallery(context, processedBitmap)
-                                capturedPhoto = processedBitmap
-                                isShutterFlashing = false
-                                if (savedUri != null) {
-                                    Toast.makeText(context, "Photo saved to Gallery!", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    Toast.makeText(context, "Photo saved!", Toast.LENGTH_SHORT).show()
+                            val triggerPhotoCapture = {
+                                isShutterFlashing = true
+                                capturePhoto(context, lensFacing, imageCaptureRef) { rawBitmap ->
+                                    val isRetroMode = currentMode.contains("RETRO")
+                                    val pixelWidth = if (isRetroMode) 260 else 360
+                                    val targetSize = currentResolutionOption.size
+                                    val processedBitmap = PixelArtProcessor.processRetroLcdPhoto(
+                                        source = rawBitmap,
+                                        pixelWidth = pixelWidth,
+                                        applyMatrixPalette = isRetroMode,
+                                        targetWidth = targetSize.width,
+                                        targetHeight = targetSize.height
+                                    )
+                                    val savedUri = PixelArtProcessor.saveBitmapToGallery(context, processedBitmap)
+                                    capturedPhoto = processedBitmap
+                                    isShutterFlashing = false
+                                    if (savedUri != null) {
+                                        Toast.makeText(context, "Photo saved to Gallery!", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, "Photo saved!", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
+                            }
+
+                            val timerSecs = timerSecondsList[timerIndex]
+                            if (timerSecs > 0 && !isTimerRunning) {
+                                isTimerRunning = true
+                                coroutineScope.launch {
+                                    for (sec in timerSecs downTo 1) {
+                                        countdownValue = sec
+                                        delay(1000)
+                                    }
+                                    countdownValue = null
+                                    isTimerRunning = false
+                                    triggerPhotoCapture()
+                                }
+                            } else if (!isTimerRunning) {
+                                triggerPhotoCapture()
                             }
                         }
                     }

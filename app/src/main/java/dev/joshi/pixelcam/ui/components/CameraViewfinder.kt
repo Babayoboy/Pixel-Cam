@@ -248,9 +248,27 @@ fun CameraViewfinder(
         camera?.cameraControl?.setZoomRatio(zoomRatio)
     }
 
-    // Update Exposure Compensation
+    // Update Exposure Compensation with hardware step conversion
     LaunchedEffect(exposureIndex, camera) {
-        camera?.cameraControl?.setExposureCompensationIndex(exposureIndex)
+        camera?.let { cam ->
+            try {
+                val exposureState = cam.cameraInfo.exposureState
+                if (exposureState.isExposureCompensationSupported) {
+                    val range = exposureState.exposureCompensationRange
+                    val step = exposureState.exposureCompensationStep
+                    val stepValue = if (step.denominator != 0) {
+                        step.numerator.toFloat() / step.denominator.toFloat()
+                    } else {
+                        1.0f
+                    }
+                    val targetIndex = (exposureIndex.toFloat() / stepValue).toInt()
+                        .coerceIn(range.lower, range.upper)
+                    cam.cameraControl.setExposureCompensationIndex(targetIndex)
+                }
+            } catch (e: Exception) {
+                Log.e("CameraViewfinder", "Failed to set exposure compensation", e)
+            }
+        }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
