@@ -5,6 +5,9 @@ import android.widget.Toast
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,11 +52,15 @@ import dev.joshi.pixelcam.ui.components.PixelShutterButton
 import dev.joshi.pixelcam.ui.components.TopHeaderBar
 import dev.joshi.pixelcam.ui.components.ZoomArcDial
 import dev.joshi.pixelcam.ui.components.capturePhoto
+import dev.joshi.pixelcam.ui.components.startVideoRecording
 import dev.joshi.pixelcam.ui.theme.MatrixBg
 import dev.joshi.pixelcam.ui.theme.MatrixBgDark
 import dev.joshi.pixelcam.ui.theme.MatrixGreen
 import dev.joshi.pixelcam.ui.theme.PixelCamTheme
+import dev.joshi.pixelcam.utils.CameraResolutionUtils
 import dev.joshi.pixelcam.utils.PixelArtProcessor
+import kotlinx.coroutines.delay
+import java.util.Locale
 
 @Composable
 fun PixelCamScreen(
@@ -64,11 +72,21 @@ fun PixelCamScreen(
     var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
     var flashState by remember { mutableStateOf(FlashState.OFF) }
     var isHdrOn by remember { mutableStateOf(value = true) }
+
+    // Modes: RETRO, PHOTO, VIDEO, and RETRO VIDEO
     var currentModeIndex by remember { mutableIntStateOf(0) }
-    val modes = listOf("MODE:RETRO", "MODE:PIXEL", "MODE:GAMEBOY", "MODE:PHOTO")
+    val modes = listOf("MODE:RETRO", "MODE:PHOTO", "MODE:VIDEO", "MODE:RETRO VIDEO")
+    val currentMode = modes[currentModeIndex]
+    val isVideoMode = currentMode.contains("VIDEO")
+
+    // Dynamically fetch camera MP resolutions supported by the device's hardware
+    val supportedResolutions = remember(context, lensFacing) {
+        CameraResolutionUtils.getSupportedResolutions(context, lensFacing)
+    }
 
     var resolutionIndex by remember { mutableIntStateOf(0) }
-    val resolutions = listOf("12MP", "48MP", "8MP", "24MP")
+    val currentResolutionOption = supportedResolutions.getOrNull(resolutionIndex % supportedResolutions.size)
+        ?: supportedResolutions.first()
 
     var shutterSpeedIndex by remember { mutableIntStateOf(0) }
     val shutterSpeeds = listOf("1/125", "1/250", "1/500", "1/60", "1/30")
@@ -89,9 +107,33 @@ fun PixelCamScreen(
 
     var cameraRef by remember { mutableStateOf<Camera?>(null) }
     var imageCaptureRef by remember { mutableStateOf<ImageCapture?>(null) }
+    var videoCaptureRef by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
+
+    // Video Recording State
+    var activeRecording by remember { mutableStateOf<Recording?>(null) }
+    var isRecording by remember { mutableStateOf(false) }
+    var recordingSeconds by remember { mutableIntStateOf(0) }
 
     // Shutter Flash Effect State
     var isShutterFlashing by remember { mutableStateOf(false) }
+
+    // Recording timer tick
+    LaunchedEffect(isRecording) {
+        if (isRecording) {
+            recordingSeconds = 0
+            while (true) {
+                delay(1000)
+                recordingSeconds++
+            }
+        }
+    }
+
+    val recordingTimeText = String.format(
+        Locale.US,
+        "%02d:%02d",
+        recordingSeconds / 60,
+        recordingSeconds % 60
+    )
 
     Box(
         modifier = modifier
@@ -108,10 +150,15 @@ fun PixelCamScreen(
 
             // 1. Top Header Bar
             TopHeaderBar(
-                currentMode = modes[currentModeIndex],
+                currentMode = currentMode,
                 flashState = flashState,
                 isHdrOn = isHdrOn,
                 onModeClick = {
+                    if (isRecording) {
+                        activeRecording?.stop()
+                        activeRecording = null
+                        isRecording = false
+                    }
                     currentModeIndex = (currentModeIndex + 1) % modes.size
                 },
                 onFlashClick = {
@@ -146,18 +193,23 @@ fun PixelCamScreen(
                         flashState = flashState,
                         zoomRatio = zoomRatio,
                         exposureIndex = evIndexes[evIndex],
-                        isRetroMatrixEnabled = (modes[currentModeIndex] != "MODE:PHOTO"),
-                        onCameraReady = { camera, capture ->
+                        isRetroMatrixEnabled = currentMode.contains("RETRO"),
+                        isVideoMode = isVideoMode,
+                        targetResolutionSize = currentResolutionOption.size,
+                        onCameraReady = { camera, capture, video ->
                             cameraRef = camera
                             imageCaptureRef = capture
+                            videoCaptureRef = video
                         }
                     )
 
                     CameraViewfinderOverlay(
-                        resolutionText = resolutions[resolutionIndex],
+                        resolutionText = currentResolutionOption.label,
                         thumbnailBitmap = capturedPhoto,
+                        isRecording = isRecording,
+                        recordingTimeText = recordingTimeText,
                         onResolutionClick = {
-                            resolutionIndex = (resolutionIndex + 1) % resolutions.size
+                            resolutionIndex = (resolutionIndex + 1) % supportedResolutions.size
                         },
                         onThumbnailClick = {
                             if (capturedPhoto != null) {
@@ -199,7 +251,7 @@ fun PixelCamScreen(
                     isoIndex = (isoIndex + 1) % isos.size
                 },
                 onEvClick = {
-                    evIndex = (evIndex + 1) % evValues.size
+                    evIndex = (evIndex + 1) % isos.size
                 },
                 onWbClick = {
                     wbIndex = (wbIndex + 1) % wbValues.size
@@ -226,26 +278,56 @@ fun PixelCamScreen(
 
                 PixelShutterButton(
                     modifier = Modifier.padding(bottom = 14.dp),
+                    isRecording = isRecording,
                     onClick = {
-                        isShutterFlashing = true
-                        capturePhoto(context, imageCaptureRef) { rawBitmap ->
-                            val currentMode = modes[currentModeIndex]
-                            val pixelWidth = when (currentMode) {
-                                "MODE:GAMEBOY" -> 140
-                                "MODE:PIXEL" -> 200
-                                "MODE:RETRO" -> 260
-                                else -> 360
+                        if (isVideoMode) {
+                            if (isRecording) {
+                                activeRecording?.stop()
+                                activeRecording = null
+                                isRecording = false
+                                Toast.makeText(context, "Video recording stopped", Toast.LENGTH_SHORT).show()
+                            } else {
+                                val rec = startVideoRecording(
+                                    context = context,
+                                    videoCapture = videoCaptureRef,
+                                    onRecordingFinished = { videoUri ->
+                                        if (videoUri != null) {
+                                            Toast.makeText(context, "Video saved to Gallery!", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, "Failed to save video", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                )
+                                if (rec != null) {
+                                    activeRecording = rec
+                                    isRecording = true
+                                    Toast.makeText(context, "Video recording started...", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "Camera not ready for video", Toast.LENGTH_SHORT).show()
+                                }
                             }
-                            val isMatrixPalette = currentMode != "MODE:PHOTO"
-                            val processedBitmap = PixelArtProcessor.processRetroLcdPhoto(
-                                source = rawBitmap,
-                                pixelWidth = pixelWidth,
-                                applyMatrixPalette = isMatrixPalette
-                            )
-                            PixelArtProcessor.saveBitmapToStorage(context, processedBitmap)
-                            capturedPhoto = processedBitmap
-                            isShutterFlashing = false
-                            Toast.makeText(context, "Retro LCD Photo saved!", Toast.LENGTH_SHORT).show()
+                        } else {
+                            isShutterFlashing = true
+                            capturePhoto(context, lensFacing, imageCaptureRef) { rawBitmap ->
+                                val isRetroMode = currentMode.contains("RETRO")
+                                val pixelWidth = if (isRetroMode) 260 else 360
+                                val targetSize = currentResolutionOption.size
+                                val processedBitmap = PixelArtProcessor.processRetroLcdPhoto(
+                                    source = rawBitmap,
+                                    pixelWidth = pixelWidth,
+                                    applyMatrixPalette = isRetroMode,
+                                    targetWidth = targetSize.width,
+                                    targetHeight = targetSize.height
+                                )
+                                val savedUri = PixelArtProcessor.saveBitmapToGallery(context, processedBitmap)
+                                capturedPhoto = processedBitmap
+                                isShutterFlashing = false
+                                if (savedUri != null) {
+                                    Toast.makeText(context, "Photo saved to Gallery!", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "Photo saved!", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         }
                     }
                 )

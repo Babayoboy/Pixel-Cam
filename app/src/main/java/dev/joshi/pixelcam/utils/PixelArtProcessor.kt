@@ -1,12 +1,17 @@
 package dev.joshi.pixelcam.utils
 
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import java.io.File
-import java.io.FileOutputStream
+import android.net.Uri
+import android.media.MediaScannerConnection
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Log
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -23,7 +28,9 @@ object PixelArtProcessor {
     fun processRetroLcdPhoto(
         source: Bitmap,
         pixelWidth: Int = 240,
-        applyMatrixPalette: Boolean = true
+        applyMatrixPalette: Boolean = true,
+        targetWidth: Int = source.width,
+        targetHeight: Int = source.height
     ): Bitmap {
         val aspect = source.height.toFloat() / source.width.toFloat()
         val pixelHeight = (pixelWidth * aspect).toInt().coerceAtLeast(1)
@@ -64,9 +71,7 @@ object PixelArtProcessor {
             lowRes
         }
 
-        // 2. Upscale back to target resolution with nearest-neighbor scaling for sharp pixel blocks
-        val targetWidth = source.width
-        val targetHeight = source.height
+        // 2. Upscale back to target output resolution with nearest-neighbor scaling for sharp pixel blocks
         val scaledBack = Bitmap.createScaledBitmap(processedLowRes, targetWidth, targetHeight, false)
 
         // 3. Bake LCD subpixel grid lines onto the image
@@ -92,14 +97,57 @@ object PixelArtProcessor {
         return finalBitmap
     }
 
-    fun saveBitmapToStorage(context: Context, bitmap: Bitmap): File {
-        val file = File(
-            context.cacheDir,
-            "PIXELCAM_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.png"
-        )
-        FileOutputStream(file).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+    /**
+     * Saves the processed photo into the device's public MediaStore Pictures/PixelCam directory,
+     * making it immediately visible in the phone's Gallery / Photos app.
+     */
+    fun saveBitmapToGallery(context: Context, bitmap: Bitmap): Uri? {
+        val filename = "PIXELCAM_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.png"
+        val contentValues = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/PixelCam")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
         }
-        return file
+
+        val resolver = context.contentResolver
+        return try {
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+
+            uri?.let { u ->
+                resolver.openOutputStream(u)?.use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    contentValues.clear()
+                    contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.update(u, contentValues, null, null)
+                }
+                // Notify MediaScanner so gallery updates instantly
+                try {
+                    val projection = arrayOf(MediaStore.Images.Media.DATA)
+                    resolver.query(u, projection, null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val colIdx = cursor.getColumnIndex(MediaStore.Images.Media.DATA)
+                            if (colIdx != -1) {
+                                val path = cursor.getString(colIdx)
+                                if (!path.isNullOrEmpty()) {
+                                    MediaScannerConnection.scanFile(context.applicationContext, arrayOf(path), null, null)
+                                }
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w("PixelArtProcessor", "MediaScanner scan failed", e)
+                }
+            }
+            Log.d("PixelArtProcessor", "Photo successfully saved to MediaStore: $uri")
+            uri
+        } catch (e: Exception) {
+            Log.e("PixelArtProcessor", "Error saving photo to gallery", e)
+            null
+        }
     }
 }

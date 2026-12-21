@@ -53,6 +53,21 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun CameraPermissionWrapper() {
     val context = LocalContext.current
+    val permissionsToRequest = remember {
+        if (android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.P) {
+            arrayOf(
+                Manifest.permission.CAMERA,
+                Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            )
+        } else {
+            arrayOf(
+                Manifest.permission.CAMERA,
+                Manifest.permission.RECORD_AUDIO
+            )
+        }
+    }
+
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
@@ -63,14 +78,14 @@ fun CameraPermissionWrapper() {
     }
 
     val launcher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasCameraPermission = granted
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        hasCameraPermission = permissions[Manifest.permission.CAMERA] == true
     }
 
     LaunchedEffect(Unit) {
         if (!hasCameraPermission) {
-            launcher.launch(Manifest.permission.CAMERA)
+            launcher.launch(permissionsToRequest)
         }
     }
 
@@ -113,7 +128,7 @@ fun CameraPermissionWrapper() {
 
                 PixelBox(
                     onClick = {
-                        launcher.launch(Manifest.permission.CAMERA)
+                        launcher.launch(permissionsToRequest)
                     }
                 ) {
                     Text(

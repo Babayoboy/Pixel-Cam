@@ -6,7 +6,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -31,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.joshi.pixelcam.ui.theme.MatrixGreen
+import dev.joshi.pixelcam.ui.theme.MatrixGreenBright
 import dev.joshi.pixelcam.ui.theme.MatrixGreenDim
 
 @Composable
@@ -38,6 +40,8 @@ fun CameraViewfinderOverlay(
     modifier: Modifier = Modifier,
     resolutionText: String = "12MP",
     thumbnailBitmap: Bitmap? = null,
+    isRecording: Boolean = false,
+    recordingTimeText: String = "00:00",
     onTapToFocus: (Offset) -> Unit = {},
     onResolutionClick: () -> Unit = {},
     onThumbnailClick: () -> Unit = {},
@@ -106,6 +110,31 @@ fun CameraViewfinderOverlay(
                 size = Size(boxSize, boxSize),
                 style = Stroke(width = 2.dp.toPx())
             )
+        }
+
+        // Top-Center Video Recording Indicator
+        if (isRecording) {
+            PixelBox(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Canvas(modifier = Modifier.size(8.dp)) {
+                        drawCircle(color = MatrixGreenBright)
+                    }
+                    Text(
+                        text = "REC $recordingTimeText",
+                        color = MatrixGreenBright,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
 
         // Top-Right Resolution Badge: [ 12MP ]

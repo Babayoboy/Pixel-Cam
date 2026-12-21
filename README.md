@@ -24,7 +24,8 @@ It accurately replicates the aesthetic of vintage GameBoy and matrix phosphor LC
   - **Camera Switch Box**: Bottom-right `[ 🔄 ]` front/rear camera flip button.
 
 ### 🎛️ 3. Top Navbar & Camera Controls
-- **Top Bar**: Mode switcher (`[ MODE:RETRO ]`, `[ MODE:PIXEL ]`, `[ MODE:GAMEBOY ]`, `[ MODE:PHOTO ]`), vector-drawn retro flash icon button `[ ✳\ ]` (in pure matrix green, zero emoji/yellow rendering), and `[ HDR ]` toggle.
+- **Top Bar**: Mode switcher (`[ MODE:RETRO ]`, `[ MODE:PHOTO ]`, `[ MODE:VIDEO ]`, `[ MODE:RETRO VIDEO ]`), vector-drawn retro flash icon button `[ ✳\ ]` with hardware torch LED activation, and `[ HDR ]` toggle.
+- **Video Recording**: Functional Video Mode & Retro Video Mode (`MODE:RETRO VIDEO`) with green phosphor CRT overlay, live recording timer (`[ REC 00:00 ]`), audio recording, and retro stop shutter button toggle.
 - **Parameters Bar**: Row of 4 interactive parameter boxes: `[ 1/125 ]`, `[ ISO 100 ]`, `[ EV +0.0 ]`, `[ WB AUTO ]`.
 - **Zoom Arc Dial**: Interactive semicircular arc dial from `0.5X` to `5X` with radial tick marks and gesture support (`ZoomArcDial`).
 - **Shutter Button**: Concentric circular shutter button (`PixelShutterButton`) with tactile press animation and white shutter flash effect.
@@ -33,6 +34,7 @@ It accurately replicates the aesthetic of vintage GameBoy and matrix phosphor LC
 - **Nearest-Neighbor Pixelation**: Downsamples captured photos into blocky pixel resolutions (140px–360px grid) and upscales back with sharp pixel edges.
 - **4-Shade Matrix LCD Palette**: Maps pixel luminance to authentic 4-tone GameBoy/Matrix phosphor green shading.
 - **Baked Subpixel LCD Grid**: Draws a subpixel grid mask directly onto the saved bitmap file so photos look like vintage LCD screen captures wherever they are viewed.
+- **MediaStore Gallery Export**: Automatically exports saved retro photos to `Pictures/PixelCam` and videos to `Movies/PixelCam` in system MediaStore, instantly visible in the device's Photos & Gallery apps.
 - **Photo Viewer Modal**: Fullscreen retro preview dialog accessible from the bottom-left thumbnail button.
 
 ### 🛡️ 5. Permission & System Insets

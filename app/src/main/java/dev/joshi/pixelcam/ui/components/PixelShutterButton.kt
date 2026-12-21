@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import dev.joshi.pixelcam.ui.theme.MatrixBg
@@ -23,6 +24,7 @@ import dev.joshi.pixelcam.ui.theme.MatrixGreenBright
 @Composable
 fun PixelShutterButton(
     modifier: Modifier = Modifier,
+    isRecording: Boolean = false,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -73,12 +75,22 @@ fun PixelShutterButton(
                 style = Stroke(width = 2.dp.toPx())
             )
 
-            // Solid inner shutter circle
-            drawCircle(
-                color = if (isPressed) MatrixGreenBright else MatrixGreen,
-                center = center,
-                radius = centerFillRadius
-            )
+            if (isRecording) {
+                // Retro stop square in center when recording
+                val stopSize = centerFillRadius * 1.1f
+                drawRect(
+                    color = MatrixGreenBright,
+                    topLeft = Offset(center.x - stopSize / 2f, center.y - stopSize / 2f),
+                    size = Size(stopSize, stopSize)
+                )
+            } else {
+                // Solid inner shutter circle
+                drawCircle(
+                    color = if (isPressed) MatrixGreenBright else MatrixGreen,
+                    center = center,
+                    radius = centerFillRadius
+                )
+            }
         }
     }
 }
