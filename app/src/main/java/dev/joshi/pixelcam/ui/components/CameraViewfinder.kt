@@ -14,6 +14,7 @@ import android.provider.MediaStore
 import android.util.Log
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -41,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
@@ -55,6 +57,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 enum class FlashState { OFF, ON, AUTO }
 enum class CameraMode { PHOTO, VIDEO, RETRO }
@@ -69,6 +72,7 @@ fun CameraViewfinder(
     isRetroMatrixEnabled: Boolean = true,
     isVideoMode: Boolean = false,
     livePixelWidth: Int? = 140,
+    focusRequest: Pair<Offset, Int>? = null,
     onCameraReady: (Camera, ImageCapture?, VideoCapture<Recorder>?) -> Unit = { _, _, _ -> }
 ) {
     val context = LocalContext.current
@@ -241,6 +245,26 @@ fun CameraViewfinder(
     // Update Zoom Ratio
     LaunchedEffect(zoomRatio, camera) {
         camera?.cameraControl?.setZoomRatio(zoomRatio)
+    }
+
+    // Trigger Tap-to-Focus & Metering
+    LaunchedEffect(focusRequest, camera, previewView) {
+        val request = focusRequest ?: return@LaunchedEffect
+        val cam = camera ?: return@LaunchedEffect
+        val pv = previewView ?: return@LaunchedEffect
+        try {
+            val offset = request.first
+            val meteringPoint = pv.meteringPointFactory.createPoint(offset.x, offset.y)
+            val action = FocusMeteringAction.Builder(
+                meteringPoint,
+                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+            )
+                .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                .build()
+            cam.cameraControl.startFocusAndMetering(action)
+        } catch (e: Exception) {
+            Log.e("CameraViewfinder", "Tap-to-focus failed", e)
+        }
     }
 
     // Update Exposure Compensation with hardware step conversion

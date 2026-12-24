@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -145,6 +146,9 @@ fun PixelCamScreen(
     // Shutter Flash Effect State
     var isShutterFlashing by remember { mutableStateOf(false) }
 
+    // Tap-to-Focus Request State
+    var focusRequest by remember { mutableStateOf<Pair<Offset, Int>?>(null) }
+
     // Recording timer tick
     LaunchedEffect(isRecording) {
         if (isRecording) {
@@ -232,6 +236,7 @@ fun PixelCamScreen(
                         isRetroMatrixEnabled = currentMode.contains("RETRO"),
                         isVideoMode = isVideoMode,
                         livePixelWidth = currentPixelSize.liveWidth,
+                        focusRequest = focusRequest,
                         onCameraReady = { camera, capture, video ->
                             cameraRef = camera
                             imageCaptureRef = capture
@@ -245,6 +250,9 @@ fun PixelCamScreen(
                         isRecording = isRecording,
                         recordingTimeText = recordingTimeText,
                         timerCountdownText = countdownValue?.toString(),
+                        onTapToFocus = { offset ->
+                            focusRequest = offset to ((focusRequest?.second ?: 0) + 1)
+                        },
                         onPixelSizeClick = {
                             pixelSizeIndex = (pixelSizeIndex + 1) % pixelSizeOptions.size
                         },
