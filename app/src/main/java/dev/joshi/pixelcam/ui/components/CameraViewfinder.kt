@@ -12,7 +12,6 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
-import android.util.Size
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -50,7 +49,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import dev.joshi.pixelcam.ui.theme.MatrixBg
 import dev.joshi.pixelcam.ui.theme.MatrixGreen
 import dev.joshi.pixelcam.utils.PixelArtProcessor
 import java.text.SimpleDateFormat
@@ -70,7 +68,7 @@ fun CameraViewfinder(
     exposureIndex: Int = 0,
     isRetroMatrixEnabled: Boolean = true,
     isVideoMode: Boolean = false,
-    targetResolutionSize: Size? = null,
+    livePixelWidth: Int? = 140,
     onCameraReady: (Camera, ImageCapture?, VideoCapture<Recorder>?) -> Unit = { _, _, _ -> }
 ) {
     val context = LocalContext.current
@@ -93,8 +91,12 @@ fun CameraViewfinder(
         }
     }
 
-    // Bind Camera Lifecycle dynamically based on photo vs video mode, resolution, and live retro filter
-    LaunchedEffect(lensFacing, isVideoMode, targetResolutionSize, isRetroMatrixEnabled) {
+    // Bind Camera Lifecycle dynamically based on previewView, photo vs video mode, live retro filter, and pixel size
+    LaunchedEffect(previewView, lensFacing, isVideoMode, isRetroMatrixEnabled, livePixelWidth) {
+        if (livePixelWidth == null) {
+            liveRetroBitmap = null
+        }
+        val pv = previewView ?: return@LaunchedEffect
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         cameraProviderFuture.addListener({
             val cameraProvider = cameraProviderFuture.get()
@@ -106,12 +108,11 @@ fun CameraViewfinder(
 
             try {
                 cameraProvider.unbindAll()
-                previewView?.let { pv ->
-                    preview.setSurfaceProvider(pv.surfaceProvider)
-                }
+                preview.setSurfaceProvider(pv.surfaceProvider)
 
-                // ImageAnalysis for Real-Time Live Retro Matrix Viewfinder Preview
-                val imageAnalysis = if (isRetroMatrixEnabled) {
+                // ImageAnalysis for Real-Time Live Pixelated / Retro Matrix Viewfinder Preview
+                val shouldAnalyzeLive = livePixelWidth != null
+                val imageAnalysis = if (shouldAnalyzeLive) {
                     ImageAnalysis.Builder()
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
@@ -135,8 +136,8 @@ fun CameraViewfinder(
                                     val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
                                     val retroFrame = PixelArtProcessor.processRetroLcdPhoto(
                                         source = rotated,
-                                        pixelWidth = 140, // Fast downsampling for fluid 30-60 FPS live preview
-                                        applyMatrixPalette = true
+                                        pixelWidth = livePixelWidth, // Adjustable pixel size for live preview
+                                        applyMatrixPalette = isRetroMatrixEnabled
                                     )
                                     ContextCompat.getMainExecutor(context).execute {
                                         liveRetroBitmap = retroFrame
@@ -185,15 +186,9 @@ fun CameraViewfinder(
                     videoCapture = vCapture
                     onCameraReady(boundCamera, null, vCapture)
                 } else {
-                    val captureBuilder = ImageCapture.Builder()
+                    val capture = ImageCapture.Builder()
                         .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-
-                    if (targetResolutionSize != null) {
-                        @Suppress("DEPRECATION")
-                        captureBuilder.setTargetResolution(targetResolutionSize)
-                    }
-
-                    val capture = captureBuilder.build()
+                        .build()
 
                     val boundCamera = if (imageAnalysis != null) {
                         cameraProvider.bindToLifecycle(
@@ -282,8 +277,8 @@ fun CameraViewfinder(
             }
         )
 
-        // REAL-TIME LIVE RETRO MATRIX PREVIEW LAYER
-        if (isRetroMatrixEnabled && liveRetroBitmap != null) {
+        // REAL-TIME LIVE PIXELATED / RETRO MATRIX PREVIEW LAYER
+        if (livePixelWidth != null && liveRetroBitmap != null) {
             Image(
                 bitmap = liveRetroBitmap!!.asImageBitmap(),
                 contentDescription = "Live Retro Matrix Preview",
@@ -296,10 +291,7 @@ fun CameraViewfinder(
         if (isRetroMatrixEnabled) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawRect(
-                    color = MatrixBg.copy(alpha = 0.15f)
-                )
-                drawRect(
-                    color = MatrixGreen.copy(alpha = 0.12f),
+                    color = MatrixGreen.copy(alpha = 0.16f),
                     blendMode = BlendMode.Screen
                 )
             }

@@ -58,9 +58,9 @@ object PixelArtProcessor {
                 val lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
 
                 pixels[i] = when {
-                    lum < 0.25f -> darkBg
-                    lum < 0.50f -> darkGreen
-                    lum < 0.75f -> midGreen
+                    lum < 0.18f -> darkBg
+                    lum < 0.38f -> darkGreen
+                    lum < 0.62f -> midGreen
                     else -> brightGreen
                 }
             }
@@ -78,8 +78,8 @@ object PixelArtProcessor {
         val finalBitmap = scaledBack.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(finalBitmap)
         val linePaint = Paint().apply {
-            color = Color.argb(45, 0, 0, 0)
-            strokeWidth = 2.5f
+            color = Color.argb(28, 0, 0, 0)
+            strokeWidth = 1.5f
         }
 
         val blockSizeX = targetWidth.toFloat() / pixelWidth

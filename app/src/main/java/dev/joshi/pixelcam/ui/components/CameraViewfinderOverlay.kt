@@ -38,13 +38,13 @@ import dev.joshi.pixelcam.ui.theme.MatrixGreenDim
 @Composable
 fun CameraViewfinderOverlay(
     modifier: Modifier = Modifier,
-    resolutionText: String = "12MP",
+    pixelSizeText: String = "PX:2",
     thumbnailBitmap: Bitmap? = null,
     isRecording: Boolean = false,
     recordingTimeText: String = "00:00",
     timerCountdownText: String? = null,
     onTapToFocus: (Offset) -> Unit = {},
-    onResolutionClick: () -> Unit = {},
+    onPixelSizeClick: () -> Unit = {},
     onThumbnailClick: () -> Unit = {},
     onFlipCameraClick: () -> Unit = {}
 ) {
@@ -161,15 +161,15 @@ fun CameraViewfinderOverlay(
             }
         }
 
-        // Top-Right Resolution Badge: [ 12MP ]
+        // Top-Right Pixel Size Badge: [ PX:2 ]
         PixelBox(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(10.dp),
-            onClick = onResolutionClick
+            onClick = onPixelSizeClick
         ) {
             Text(
-                text = resolutionText,
+                text = pixelSizeText,
                 color = MatrixGreen,
                 fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,

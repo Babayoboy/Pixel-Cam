@@ -58,7 +58,6 @@ import dev.joshi.pixelcam.ui.theme.MatrixBg
 import dev.joshi.pixelcam.ui.theme.MatrixBgDark
 import dev.joshi.pixelcam.ui.theme.MatrixGreen
 import dev.joshi.pixelcam.ui.theme.PixelCamTheme
-import dev.joshi.pixelcam.utils.CameraResolutionUtils
 import dev.joshi.pixelcam.utils.PixelArtProcessor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -101,14 +100,21 @@ fun PixelCamScreen(
     val currentMode = modes[currentModeIndex]
     val isVideoMode = currentMode.contains("VIDEO")
 
-    // Dynamically fetch camera MP resolutions supported by the device's hardware
-    val supportedResolutions = remember(context, lensFacing) {
-        CameraResolutionUtils.getSupportedResolutions(context, lensFacing)
+    // Pixel size options: null captureWidth/liveWidth = camera's full max resolution (no pixelation)
+    data class PixelSizeOption(val label: String, val captureWidth: Int?, val liveWidth: Int?)
+    val pixelSizeOptions = remember {
+        listOf(
+            PixelSizeOption("MAX", captureWidth = null, liveWidth = null),
+            PixelSizeOption("PX:1", captureWidth = 320, liveWidth = 200),
+            PixelSizeOption("PX:2", captureWidth = 240, liveWidth = 140),
+            PixelSizeOption("PX:3", captureWidth = 160, liveWidth = 100),
+            PixelSizeOption("PX:4", captureWidth = 100, liveWidth = 64),
+            PixelSizeOption("PX:5", captureWidth = 64, liveWidth = 40)
+        )
     }
 
-    var resolutionIndex by remember { mutableIntStateOf(0) }
-    val currentResolutionOption = supportedResolutions.getOrNull(resolutionIndex % supportedResolutions.size)
-        ?: supportedResolutions.first()
+    var pixelSizeIndex by remember { mutableIntStateOf(0) } // default MAX (full camera resolution)
+    val currentPixelSize = pixelSizeOptions[pixelSizeIndex % pixelSizeOptions.size]
 
     var shutterSpeedIndex by remember { mutableIntStateOf(0) }
     val shutterSpeeds = listOf("1/125", "1/250", "1/500", "1/60", "1/30")
@@ -225,7 +231,7 @@ fun PixelCamScreen(
                         exposureIndex = evIndexes[evIndex],
                         isRetroMatrixEnabled = currentMode.contains("RETRO"),
                         isVideoMode = isVideoMode,
-                        targetResolutionSize = currentResolutionOption.size,
+                        livePixelWidth = currentPixelSize.liveWidth,
                         onCameraReady = { camera, capture, video ->
                             cameraRef = camera
                             imageCaptureRef = capture
@@ -234,13 +240,13 @@ fun PixelCamScreen(
                     )
 
                     CameraViewfinderOverlay(
-                        resolutionText = currentResolutionOption.label,
+                        pixelSizeText = currentPixelSize.label,
                         thumbnailBitmap = capturedPhoto,
                         isRecording = isRecording,
                         recordingTimeText = recordingTimeText,
                         timerCountdownText = countdownValue?.toString(),
-                        onResolutionClick = {
-                            resolutionIndex = (resolutionIndex + 1) % supportedResolutions.size
+                        onPixelSizeClick = {
+                            pixelSizeIndex = (pixelSizeIndex + 1) % pixelSizeOptions.size
                         },
                         onThumbnailClick = {
                             if (capturedPhoto != null) {
@@ -342,15 +348,25 @@ fun PixelCamScreen(
                                 isShutterFlashing = true
                                 capturePhoto(context, lensFacing, imageCaptureRef) { rawBitmap ->
                                     val isRetroMode = currentMode.contains("RETRO")
-                                    val pixelWidth = if (isRetroMode) 260 else 360
-                                    val targetSize = currentResolutionOption.size
-                                    val processedBitmap = PixelArtProcessor.processRetroLcdPhoto(
-                                        source = rawBitmap,
-                                        pixelWidth = pixelWidth,
-                                        applyMatrixPalette = isRetroMode,
-                                        targetWidth = targetSize.width,
-                                        targetHeight = targetSize.height
-                                    )
+                                    val capturePixelWidth = currentPixelSize.captureWidth
+                                    val processedBitmap = when {
+                                        // Lowest setting (MAX): full camera resolution (still apply matrix palette if in RETRO mode)
+                                        capturePixelWidth == null && !isRetroMode -> rawBitmap
+                                        capturePixelWidth == null && isRetroMode -> {
+                                            PixelArtProcessor.processRetroLcdPhoto(
+                                                source = rawBitmap,
+                                                pixelWidth = rawBitmap.width,
+                                                applyMatrixPalette = true
+                                            )
+                                        }
+                                        else -> {
+                                            PixelArtProcessor.processRetroLcdPhoto(
+                                                source = rawBitmap,
+                                                pixelWidth = capturePixelWidth!!,
+                                                applyMatrixPalette = isRetroMode
+                                            )
+                                        }
+                                    }
                                     val savedUri = PixelArtProcessor.saveBitmapToGallery(context, processedBitmap)
                                     capturedPhoto = processedBitmap
                                     isShutterFlashing = false
@@ -404,7 +420,7 @@ fun PixelCamScreen(
                 ) {
                     PixelBox {
                         Text(
-                            text = "RETRO LCD PHOTO PREVIEW",
+                            text = if (currentMode.contains("RETRO")) "RETRO LCD PHOTO PREVIEW" else "PHOTO PREVIEW",
                             color = MatrixGreen,
                             fontSize = 13.sp,
                             fontFamily = FontFamily.Monospace,
