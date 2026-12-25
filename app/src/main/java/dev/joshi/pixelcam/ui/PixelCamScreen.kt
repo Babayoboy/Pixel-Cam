@@ -12,16 +12,21 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,14 +56,15 @@ import dev.joshi.pixelcam.ui.components.FlashState
 import dev.joshi.pixelcam.ui.components.MiddleParamsBar
 import dev.joshi.pixelcam.ui.components.PixelBox
 import dev.joshi.pixelcam.ui.components.PixelShutterButton
+import dev.joshi.pixelcam.ui.components.SettingsPanel
 import dev.joshi.pixelcam.ui.components.TopHeaderBar
 import dev.joshi.pixelcam.ui.components.ZoomArcDial
 import dev.joshi.pixelcam.ui.components.capturePhoto
 import dev.joshi.pixelcam.ui.components.startVideoRecording
-import dev.joshi.pixelcam.ui.theme.MatrixBg
-import dev.joshi.pixelcam.ui.theme.MatrixBgDark
-import dev.joshi.pixelcam.ui.theme.MatrixGreen
+import dev.joshi.pixelcam.ui.theme.LocalPixelPalette
+import dev.joshi.pixelcam.ui.theme.PixelCamSettings
 import dev.joshi.pixelcam.ui.theme.PixelCamTheme
+import dev.joshi.pixelcam.ui.theme.ThemeMode
 import dev.joshi.pixelcam.utils.PixelArtProcessor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,10 +72,13 @@ import java.util.Locale
 
 @Composable
 fun PixelCamScreen(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    settings: PixelCamSettings = PixelCamSettings(),
+    onSettingsChanged: (PixelCamSettings) -> Unit = {}
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val palette = LocalPixelPalette.current
 
     // Camera & UI State
     var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
@@ -133,6 +142,7 @@ fun PixelCamScreen(
     var zoomRatio by remember { mutableFloatStateOf(1.0f) }
     var capturedPhoto by remember { mutableStateOf<Bitmap?>(null) }
     var showPhotoModal by remember { mutableStateOf(false) }
+    var showSettingsModal by remember { mutableStateOf(false) }
 
     var cameraRef by remember { mutableStateOf<Camera?>(null) }
     var imageCaptureRef by remember { mutableStateOf<ImageCapture?>(null) }
@@ -170,22 +180,20 @@ fun PixelCamScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MatrixBg)
+            .background(palette.bg)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(top = 12.dp, bottom = 10.dp)
         ) {
-            // Gap above Top Header Bar
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // 1. Top Header Bar
+            // 1. Top Row: MODE:RETRO (fills remaining width), 3:4, TIMER, HDR (each 48x48dp)
             TopHeaderBar(
                 currentMode = currentMode,
                 aspectRatioText = currentAspectRatio,
                 timerText = currentTimerOption,
-                flashState = flashState,
                 isHdrOn = isHdrOn,
                 onModeClick = {
                     if (isRecording) {
@@ -201,31 +209,30 @@ fun PixelCamScreen(
                 onTimerClick = {
                     timerIndex = (timerIndex + 1) % timerOptions.size
                 },
-                onFlashClick = {
-                    flashState = when (flashState) {
-                        FlashState.OFF -> FlashState.ON
-                        FlashState.ON -> FlashState.AUTO
-                        FlashState.AUTO -> FlashState.OFF
-                    }
-                },
                 onHdrClick = {
                     isHdrOn = !isHdrOn
                 }
             )
 
-            // 2. Viewfinder Main Area (Centered with Dynamic Aspect Ratio)
-            Box(
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 2. Viewfinder: full width between 12dp margins, shrinks gracefully keeping aspect ratio
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
+                val widthForHeight = maxHeight * aspectFloat
+                val vfWidth = if (widthForHeight <= maxWidth) widthForHeight else maxWidth
+                val vfHeight = vfWidth / aspectFloat
+
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .aspectRatio(aspectFloat)
-                        .border(1.5.dp, MatrixGreen)
+                        .size(width = vfWidth, height = vfHeight)
+                        .background(palette.viewfinderBg)
+                        .border(1.5.dp, palette.fg)
                         .clipToBounds()
                 ) {
                     CameraViewfinder(
@@ -237,6 +244,7 @@ fun PixelCamScreen(
                         isVideoMode = isVideoMode,
                         livePixelWidth = currentPixelSize.liveWidth,
                         focusRequest = focusRequest,
+                        greenTintLevel = settings.greenTint,
                         onCameraReady = { camera, capture, video ->
                             cameraRef = camera
                             imageCaptureRef = capture
@@ -245,6 +253,7 @@ fun PixelCamScreen(
                     )
 
                     CameraViewfinderOverlay(
+                        flashState = flashState,
                         pixelSizeText = currentPixelSize.label,
                         thumbnailBitmap = capturedPhoto,
                         isRecording = isRecording,
@@ -252,6 +261,13 @@ fun PixelCamScreen(
                         timerCountdownText = countdownValue?.toString(),
                         onTapToFocus = { offset ->
                             focusRequest = offset to ((focusRequest?.second ?: 0) + 1)
+                        },
+                        onFlashClick = {
+                            flashState = when (flashState) {
+                                FlashState.OFF -> FlashState.ON
+                                FlashState.ON -> FlashState.AUTO
+                                FlashState.AUTO -> FlashState.OFF
+                            }
                         },
                         onPixelSizeClick = {
                             pixelSizeIndex = (pixelSizeIndex + 1) % pixelSizeOptions.size
@@ -272,18 +288,20 @@ fun PixelCamScreen(
                         }
                     )
 
-                    // Shutter White Flash overlay inside Viewfinder
+                    // Shutter Flash overlay inside Viewfinder
                     if (isShutterFlashing) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(MatrixGreen.copy(alpha = 0.85f))
+                                .background(palette.fg.copy(alpha = 0.85f))
                         )
                     }
                 }
             }
 
-            // 3. Middle Parameters Bar
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 3. Exposure Row: 1/125, ISO 100, EV +0.0, WB AUTO (four equal-width 48dp buttons)
             MiddleParamsBar(
                 shutterSpeedText = shutterSpeeds[shutterSpeedIndex],
                 isoText = isos[isoIndex],
@@ -303,13 +321,13 @@ fun PixelCamScreen(
                 }
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // 4. Bottom Arc Zoom & Shutter Control
+            // 4. Zoom Dial & Shutter Control (pushed toward bottom)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 12.dp, start = 12.dp, end = 12.dp),
+                    .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.BottomCenter
             ) {
                 ZoomArcDial(
@@ -322,7 +340,7 @@ fun PixelCamScreen(
                 )
 
                 PixelShutterButton(
-                    modifier = Modifier.padding(bottom = 14.dp),
+                    modifier = Modifier.padding(bottom = 12.dp),
                     isRecording = isRecording,
                     onClick = {
                         if (isVideoMode) {
@@ -358,7 +376,6 @@ fun PixelCamScreen(
                                     val isRetroMode = currentMode.contains("RETRO")
                                     val capturePixelWidth = currentPixelSize.captureWidth
                                     val processedBitmap = when {
-                                        // Lowest setting (MAX): full camera resolution (still apply matrix palette if in RETRO mode)
                                         capturePixelWidth == null && !isRetroMode -> rawBitmap
                                         capturePixelWidth == null && isRetroMode -> {
                                             PixelArtProcessor.processRetroLcdPhoto(
@@ -405,20 +422,105 @@ fun PixelCamScreen(
                     }
                 )
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 5. Footer: divider line, SETTINGS (underlined) on left, THEME: DARK (dimmed) on right
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(palette.fg)
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { showSettingsModal = true }
+                        )
+                    ) {
+                        Text(
+                            text = "SETTINGS",
+                            color = palette.fg,
+                            fontSize = 14.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.6.sp
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(84.dp)
+                                .height(3.dp)
+                                .background(palette.fg)
+                        )
+                    }
+
+                    Text(
+                        text = when (settings.themeMode) {
+                            ThemeMode.LIGHT -> "THEME: LIGHT"
+                            ThemeMode.DARK -> "THEME: DARK"
+                            ThemeMode.SUN -> "THEME: SUN"
+                        },
+                        color = palette.fgDim,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp
+                    )
+                }
+            }
         }
 
-        // 5. Retro CRT Scanline Overlay across screen
-        CrtScanlines(
-            lineSpacingDp = 3f,
-            lineColor = MatrixBgDark.copy(alpha = 0.28f)
-        )
-
-        // 6. Photo Preview Modal
-        if ((showPhotoModal) && (capturedPhoto != null)) {
+        // 6. Settings Modal Overlay
+        if (showSettingsModal) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MatrixBgDark.copy(alpha = 0.94f))
+                    .background(palette.bgDark.copy(alpha = 0.88f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { showSettingsModal = false }
+                    )
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                ) {
+                    SettingsPanel(
+                        settings = settings,
+                        onSettingsChanged = onSettingsChanged,
+                        onClose = { showSettingsModal = false }
+                    )
+                }
+            }
+        }
+
+        // 7. Photo Preview Modal
+        if (showPhotoModal && capturedPhoto != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(palette.bgDark.copy(alpha = 0.94f))
                     .clickable { showPhotoModal = false },
                 contentAlignment = Alignment.Center
             ) {
@@ -429,7 +531,7 @@ fun PixelCamScreen(
                     PixelBox {
                         Text(
                             text = if (currentMode.contains("RETRO")) "RETRO LCD PHOTO PREVIEW" else "PHOTO PREVIEW",
-                            color = MatrixGreen,
+                            color = palette.fg,
                             fontSize = 13.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold
@@ -458,7 +560,7 @@ fun PixelCamScreen(
                     ) {
                         Text(
                             text = "[ CLOSE ]",
-                            color = MatrixGreen,
+                            color = palette.fg,
                             fontSize = 13.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold
@@ -467,13 +569,35 @@ fun PixelCamScreen(
                 }
             }
         }
+
+        // 8. Retro CRT / LCD Grid Scanline Overlay across screen
+        CrtScanlines(
+            lineSpacingDp = 3f,
+            lineColor = palette.scanline
+        )
     }
 }
 
-@Preview(showBackground = true, widthDp = 380, heightDp = 760)
+@Preview(showBackground = true, widthDp = 380, heightDp = 820)
 @Composable
 fun PixelCamScreenPreview() {
-    PixelCamTheme {
+    PixelCamTheme(PixelCamSettings(ThemeMode.DARK, 10, 10)) {
         PixelCamScreen()
+    }
+}
+
+@Preview(showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+fun PixelCamScreenCompactPreview() {
+    PixelCamTheme(PixelCamSettings(ThemeMode.DARK, 10, 10)) {
+        PixelCamScreen()
+    }
+}
+
+@Preview(showBackground = true, widthDp = 380, heightDp = 820)
+@Composable
+fun PixelCamScreenLightPreview() {
+    PixelCamTheme(PixelCamSettings(ThemeMode.LIGHT, 10, 10)) {
+        PixelCamScreen(settings = PixelCamSettings(ThemeMode.LIGHT, 10, 10))
     }
 }

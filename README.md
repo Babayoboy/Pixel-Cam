@@ -9,18 +9,19 @@ It faithfully reproduces the nostalgia of vintage GameBoy LCD screens and phosph
 ## 🚀 Key Features & Progress Summary
 
 ### 🟢 1. Retro Phosphor LCD & CRT Aesthetic
-- **4-Shade Monochromatic Green Palette**:
-  - Dark CRT Background (`#0E170D`)
-  - Deep Phosphor Green (`#33521E`)
-  - Mid-Tone Phosphor Green (`#6E9C34`)
-  - Bright Phosphor Green (`#9EC85C`)
-- **CRT Scanline Canvas Overlay** (`CrtScanlines`): Draws continuous horizontal monitor scanlines across the interface for an authentic CRT monitor feel.
-- **Pixelated Bordered Containers** (`PixelBox`): Reusable retro boxed containers featuring sharp rectangular borders and dark translucent backdrops.
+- **Retro Phosphor LCD & Dynamic Theme Engine**:
+  - **Dark** (default): background `#161C10`, main green `#93AD5E`, viewfinder `#1D2115`, grid lines `#38442A`, secondary `#7D9452`.
+  - **Light**: GameBoy olive-green LCD palette (`#91AA59` background, `#1A2210` ink).
+  - **Follow the Sun (`SUN`)**: auto-switches between Light (06:00–17:59) and Dark (18:00–05:59) based on local time.
+  - **Green Tint & Contrast (`0/10`–`10/10`)**: live sliders persisted via `SharedPreferences` (`PixelSettingsStore`).
+- **CRT / LCD Grid Scanlines** (`CrtScanlines`): Subtle horizontal + vertical grid overlay adapted to the active theme.
+- **Pixelated Bordered Containers** (`PixelBox`): Sharp `1.5dp` bordered containers with theme-aware colors.
 
 ### 📷 2. Real-Time CameraX Viewfinder & Live Matrix Preview
 - **CameraX Core Architecture**: Integrated `ProcessCameraProvider`, `Preview`, `ImageCapture`, `VideoCapture`, and `ImageAnalysis`.
-- **Fluid Real-Time Live Retro Preview**: Real-time matrix green downsampling (30–60 FPS) directly over the camera viewfinder layer using CameraX `ImageAnalysis`.
-- **Dynamic Hardware Resolution Detection** (`CameraResolutionUtils`): Queries active camera sensors to detect actual hardware megapixel limits (e.g. 8MP, 5MP, 2MP) for both rear and selfie cameras.
+- **Fluid Real-Time Live Pixelated / Retro Preview**: Real-time downsampling directly over the camera viewfinder layer using CameraX `ImageAnalysis` (matrix green in retro modes, natural color in normal modes when a pixel size `PX:1`–`PX:5` is selected).
+- **Adjustable Pixel Size Selector** (`MAX`, `PX:1`–`PX:5`): Replaced the MP resolution toggle with a pixel size control. `MAX` delivers the camera's full resolution with no pixelation, while `PX:1` (finest) through `PX:5` (chunkiest) adjust pixel block size in real time.
+- **Working Tap-to-Focus & Metering**: Tapping the viewfinder triggers CameraX `FocusMeteringAction` (`FLAG_AF` + `FLAG_AE`, 3s auto-cancel) synced with the animated focus reticle.
 - **Dynamic Aspect Ratio Switcher**: Live switching between `3:4`, `1:1`, and `16:9` aspect ratios with dynamic viewfinder bounds adaptation.
 - **Lens Selection & Selfie Mirroring**: Front/rear camera toggle with automatic front-camera mirroring support.
 - **Hardware Torch / Flash Controls**: Flash mode toggle (`OFF`, `ON`, `AUTO`) with active hardware LED torch activation.
@@ -32,24 +33,23 @@ It faithfully reproduces the nostalgia of vintage GameBoy LCD screens and phosph
 - **Retro Stop Button**: Shutter button morphs into a retro stop square when recording.
 
 ### 🎛️ 4. Retro Camera Controls & HUD
-- **Top Header Bar** (`TopHeaderBar`): Mode switcher (`MODE:RETRO`, `MODE:PHOTO`, `MODE:VIDEO`, `MODE:RETRO VIDEO`), aspect ratio switcher, timer option (`OFF`, `3S`, `5S`, `10S`), vector-drawn flash button, and `HDR` toggle.
+- **Top Header Bar** (`TopHeaderBar`): `12dp` margins, `8dp` gaps, `48dp`-high buttons — `MODE:RETRO` (fills remaining width), `3:4`, `TIMER` (dimmed when `OFF`), and `HDR` (each `48dp × 48dp`).
 - **Self-Timer Countdown**: Visual countdown overlay screen (`3`, `2`, `1`) before capturing photos.
 - **Interactive Viewfinder HUD** (`CameraViewfinderOverlay`):
-  - Phosphor green 3x3 compositional grid.
-  - Animated focus reticle (`[ 🔲 ]`) triggered by tap-to-focus gestures.
-  - Top-right resolution badge toggle (e.g. `[ 8MP ]`).
-  - Bottom-left thumbnail box opening a fullscreen modal preview dialog.
-  - Bottom-right 2-arrow circular camera flip button (`[ 🔄 ]`).
-- **Camera Parameters Bar** (`MiddleParamsBar`): Row of interactive parameter boxes: Shutter Speed (`1/125`), ISO (`ISO 100`), Exposure Compensation (`EV +0.0`), and White Balance (`WB AUTO`).
-- **Semicircular Zoom Arc Dial** (`ZoomArcDial`): Smooth arc dial supporting drag and tap gestures from `0.5X` to `5X` with radial tick marks.
-- **Pixel Shutter Button** (`PixelShutterButton`): Tactile concentric shutter button with press animations and a white viewfinder shutter flash effect.
+  - Responsive `3:4` viewfinder (shrinks proportionally on tight heights) with rule-of-thirds grid (`#38442A`) and centered `90dp` focus square.
+  - Live CameraX AF/AE tap-to-focus metering.
+  - Four `48dp × 48dp` corner buttons inset `12dp`: Flash (top-left), pixel size `[ MAX ]` / `[ PX:1 ]`–`[ PX:5 ]` (top-right), Gallery thumbnail (bottom-left), and Switch camera (bottom-right).
+- **Camera Parameters Bar** (`MiddleParamsBar`): Four equal-width `48dp` buttons (`1/125`, `ISO 100`, `EV +0.0`, `WB AUTO`).
+- **Semicircular Zoom Arc Dial** (`ZoomArcDial`): `140°` arc with 15 tick marks, `0.5` and `5X` aligned directly under arc ends, supporting drag and tap gestures.
+- **Pixel Shutter Button** (`PixelShutterButton`): Centered `84dp` concentric shutter button (morphs into stop square when recording) with shutter flash effect.
+- **Settings Footer & Panel** (`SettingsPanel`): Divider line with underlined `SETTINGS` (left) and active `THEME:` label (right). Opens the modal with `LIGHT` / `DARK` / `SUN`, `GREEN TINT`, and `CONTRAST` controls.
 
 ### 👾 5. On-Device Retro LCD Image Processing Engine
-- **Nearest-Neighbor Pixelation**: Downscales high-resolution captured photos into low-res pixel matrices before upscaling back with sharp pixel boundaries (`PixelArtProcessor`).
-- **4-Shade Matrix Luminance Mapping**: Maps photo luminance to authentic 4-tone GameBoy matrix phosphor green shading.
-- **Subpixel LCD Grid Overlay**: Bakes subpixel LCD grid lines directly onto output bitmaps, giving photos the look of physical vintage LCD screen captures.
+- **Nearest-Neighbor Pixelation**: Downscales captured photos into pixel matrices based on the selected `PX:1`–`PX:5` size (or keeps full camera resolution at `MAX` in normal `MODE:PHOTO`).
+- **Brighter 4-Shade Matrix Luminance Mapping**: Maps photo luminance to authentic 4-tone GameBoy matrix phosphor green shading with tuned thresholds for brighter midtones and shadows.
+- **Subpixel LCD Grid Overlay**: Bakes subtle subpixel LCD grid lines directly onto pixelated output bitmaps, giving photos the look of physical vintage LCD screen captures.
 - **MediaStore Gallery Export**: Automatically exports saved photos (`Pictures/PixelCam`) and videos (`Movies/PixelCam`) to Android's MediaStore with instant `MediaScannerConnection` indexing for immediate visibility in Photos and Gallery apps.
-- **Retro Modal Photo Preview**: Fullscreen photo preview dialog accessible via the bottom-left thumbnail box.
+- **Normal & Retro Modal Photo Preview**: Fullscreen photo preview dialog (`PHOTO PREVIEW` for normal mode, `RETRO LCD PHOTO PREVIEW` for retro mode) accessible via the bottom-left thumbnail box.
 
 ---
 
@@ -68,10 +68,11 @@ PixelCam/
 │   │   │   ├── MiddleParamsBar.kt           # Camera Parameters Row (Shutter, ISO, EV, WB)
 │   │   │   ├── PixelBox.kt                  # Reusable Retro Border Container
 │   │   │   ├── PixelShutterButton.kt        # Concentric Shutter / Video Stop Button
-│   │   │   ├── TopHeaderBar.kt              # Top Navigation Bar & Mode Controls
-│   │   │   └── ZoomArcDial.kt               # Semicircular Arc Zoom Dial (0.5X - 5.0X)
+│   │   │   ├── SettingsPanel.kt             # Theme (Light/Dark/Sun), Tint & Contrast Modal
+│   │   │   ├── TopHeaderBar.kt              # Top Row (Mode, Aspect, Timer, HDR)
+│   │   │   └── ZoomArcDial.kt               # 140° Arc Zoom Dial (0.5 - 5X)
 │   │   └── theme/
-│   │       └── PixelTheme.kt                # Phosphor Matrix Green Color Palette & Typography
+│   │       └── PixelTheme.kt                # Dynamic Theme Engine, Palette & Settings Store
 │   └── utils/
 │       ├── CameraResolutionUtils.kt         # Hardware Camera Sensor & Resolution Inspector
 │       └── PixelArtProcessor.kt             # 4-Shade LCD Palette, Downsampler & MediaStore Exporter

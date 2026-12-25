@@ -51,7 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import dev.joshi.pixelcam.ui.theme.MatrixGreen
+import dev.joshi.pixelcam.ui.theme.LocalPixelPalette
 import dev.joshi.pixelcam.utils.PixelArtProcessor
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -73,10 +73,12 @@ fun CameraViewfinder(
     isVideoMode: Boolean = false,
     livePixelWidth: Int? = 140,
     focusRequest: Pair<Offset, Int>? = null,
+    greenTintLevel: Int = 10,
     onCameraReady: (Camera, ImageCapture?, VideoCapture<Recorder>?) -> Unit = { _, _, _ -> }
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val palette = LocalPixelPalette.current
 
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     var camera by remember { mutableStateOf<Camera?>(null) }
@@ -313,9 +315,10 @@ fun CameraViewfinder(
         }
 
         if (isRetroMatrixEnabled) {
+            val tintAlpha = 0.04f + (greenTintLevel.coerceIn(0, 10) / 10f) * 0.14f
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawRect(
-                    color = MatrixGreen.copy(alpha = 0.16f),
+                    color = palette.fg.copy(alpha = tintAlpha),
                     blendMode = BlendMode.Screen
                 )
             }

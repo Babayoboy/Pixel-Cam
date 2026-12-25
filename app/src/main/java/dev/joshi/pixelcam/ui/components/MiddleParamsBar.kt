@@ -3,6 +3,7 @@ package dev.joshi.pixelcam.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,7 +13,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.joshi.pixelcam.ui.theme.MatrixGreen
+import dev.joshi.pixelcam.ui.theme.LocalPixelPalette
 
 @Composable
 fun MiddleParamsBar(
@@ -26,67 +27,75 @@ fun MiddleParamsBar(
     onEvClick: () -> Unit = {},
     onWbClick: () -> Unit = {}
 ) {
+    val palette = LocalPixelPalette.current
+
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Shutter Speed Box
-        PixelBox(
+        ParamButton(
+            text = shutterSpeedText,
+            textColor = palette.fg,
+            borderColor = palette.fg,
+            bgColor = palette.bg,
             modifier = Modifier.weight(1f),
             onClick = onShutterClick
-        ) {
-            Text(
-                text = shutterSpeedText,
-                color = MatrixGreen,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        // ISO Box
-        PixelBox(
+        )
+        ParamButton(
+            text = isoText,
+            textColor = palette.fg,
+            borderColor = palette.fg,
+            bgColor = palette.bg,
             modifier = Modifier.weight(1f),
             onClick = onIsoClick
-        ) {
-            Text(
-                text = isoText,
-                color = MatrixGreen,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        // EV Box
-        PixelBox(
+        )
+        ParamButton(
+            text = evText,
+            textColor = palette.fg,
+            borderColor = palette.fg,
+            bgColor = palette.bg,
             modifier = Modifier.weight(1f),
             onClick = onEvClick
-        ) {
-            Text(
-                text = evText,
-                color = MatrixGreen,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        // White Balance Box
-        PixelBox(
+        )
+        ParamButton(
+            text = wbText,
+            textColor = palette.fg,
+            borderColor = palette.fg,
+            bgColor = palette.bg,
             modifier = Modifier.weight(1f),
             onClick = onWbClick
-        ) {
-            Text(
-                text = wbText,
-                color = MatrixGreen,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold
-            )
-        }
+        )
+    }
+}
+
+@Composable
+private fun ParamButton(
+    text: String,
+    textColor: androidx.compose.ui.graphics.Color,
+    borderColor: androidx.compose.ui.graphics.Color,
+    bgColor: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    PixelBox(
+        modifier = modifier.height(48.dp),
+        borderColor = borderColor,
+        borderWidth = 1.5.dp,
+        backgroundColor = bgColor,
+        contentPadding = 2.dp,
+        onClick = onClick
+    ) {
+        Text(
+            text = text,
+            color = textColor,
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }

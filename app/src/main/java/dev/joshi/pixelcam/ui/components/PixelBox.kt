@@ -1,7 +1,7 @@
 package dev.joshi.pixelcam.ui.components
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -15,15 +15,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.joshi.pixelcam.ui.theme.MatrixBgDark
-import dev.joshi.pixelcam.ui.theme.MatrixGreen
+import dev.joshi.pixelcam.ui.theme.LocalPixelPalette
 
 @Composable
 fun PixelBox(
     modifier: Modifier = Modifier,
-    borderColor: Color = MatrixGreen,
+    borderColor: Color = LocalPixelPalette.current.fg,
     borderWidth: Dp = 1.5.dp,
-    backgroundColor: Color = MatrixBgDark.copy(alpha = 0.7f),
+    backgroundColor: Color = LocalPixelPalette.current.bgDark.copy(alpha = 0.72f),
     contentPadding: Dp = 6.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit

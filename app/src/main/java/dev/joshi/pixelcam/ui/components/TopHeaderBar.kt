@@ -1,152 +1,137 @@
 package dev.joshi.pixelcam.ui.components
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.joshi.pixelcam.ui.theme.MatrixGreen
-import dev.joshi.pixelcam.ui.theme.MatrixGreenDim
+import dev.joshi.pixelcam.ui.theme.LocalPixelPalette
 
 @Composable
 fun TopHeaderBar(
     modifier: Modifier = Modifier,
-    currentMode: String = "MODE:PHOTO",
+    currentMode: String = "MODE:RETRO",
     aspectRatioText: String = "3:4",
     timerText: String = "OFF",
-    flashState: FlashState = FlashState.OFF,
     isHdrOn: Boolean = true,
     onModeClick: () -> Unit = {},
     onAspectClick: () -> Unit = {},
     onTimerClick: () -> Unit = {},
-    onFlashClick: () -> Unit = {},
     onHdrClick: () -> Unit = {}
 ) {
+    val palette = LocalPixelPalette.current
+    val isTimerOff = timerText == "OFF"
+    val timerColor = if (isTimerOff) palette.fgDim else palette.fg
+    val timerBorderColor = if (isTimerOff) palette.fgDim.copy(alpha = 0.6f) else palette.fg
+    val hdrColor = if (isHdrOn) palette.fg else palette.fgDim
+    val hdrBorderColor = if (isHdrOn) palette.fg else palette.fgDim.copy(alpha = 0.6f)
+
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left Mode Box: [ MODE:PHOTO ]
+        // MODE:RETRO — fills remaining width, 48dp high
         PixelBox(
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp),
+            borderColor = palette.fg,
+            borderWidth = 1.5.dp,
+            backgroundColor = palette.bg,
+            contentPadding = 4.dp,
             onClick = onModeClick
         ) {
             Text(
                 text = currentMode,
-                color = MatrixGreen,
-                fontSize = 11.sp,
+                color = palette.fg,
+                fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
-        // Right Group: [ Aspect ], [ Timer ], [ Flash ], [ HDR ]
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
+        // Aspect Ratio Box — 48x48dp
+        PixelBox(
+            modifier = Modifier
+                .width(48.dp)
+                .height(48.dp),
+            borderColor = palette.fg,
+            borderWidth = 1.5.dp,
+            backgroundColor = palette.bg,
+            contentPadding = 0.dp,
+            onClick = onAspectClick
         ) {
-            // Aspect Ratio Box: [ 3:4 ] / [ 1:1 ] / [ 16:9 ]
-            PixelBox(
-                onClick = onAspectClick
-            ) {
-                Text(
-                    text = aspectRatioText,
-                    color = MatrixGreen,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            Text(
+                text = aspectRatioText,
+                color = palette.fg,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
 
-            // Self Timer Box: [ ⏲ OFF ] / [ 3S ] / [ 5S ] / [ 10S ]
-            PixelBox(
-                onClick = onTimerClick
-            ) {
-                Text(
-                    text = if (timerText == "OFF") "TIMER" else timerText,
-                    color = if (timerText == "OFF") MatrixGreenDim else MatrixGreen,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+        // Timer Box — 48x48dp (dimmed when OFF)
+        PixelBox(
+            modifier = Modifier
+                .width(48.dp)
+                .height(48.dp),
+            borderColor = timerBorderColor,
+            borderWidth = 1.5.dp,
+            backgroundColor = palette.bg,
+            contentPadding = 0.dp,
+            onClick = onTimerClick
+        ) {
+            Text(
+                text = if (isTimerOff) "TIMER" else timerText,
+                color = timerColor,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.2.sp,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
 
-            // Flash Icon Box
-            PixelBox(
-                modifier = Modifier.size(32.dp),
-                contentPadding = 0.dp,
-                onClick = onFlashClick
-            ) {
-                Canvas(modifier = Modifier.size(18.dp)) {
-                    val iconColor = if (flashState != FlashState.OFF) MatrixGreen else MatrixGreenDim
-                    val w = size.width
-                    val h = size.height
-                    val cx = w / 2f
-                    val cy = h / 2f
-                    val r = w * 0.45f
-                    val strokeWidth = 1.6.dp.toPx()
-
-                    drawLine(
-                        color = iconColor,
-                        start = Offset(cx, cy - r),
-                        end = Offset(cx, cy + r),
-                        strokeWidth = strokeWidth
-                    )
-                    drawLine(
-                        color = iconColor,
-                        start = Offset(cx - r, cy),
-                        end = Offset(cx + r, cy),
-                        strokeWidth = strokeWidth
-                    )
-                    val diagOffset = r * 0.65f
-                    drawLine(
-                        color = iconColor,
-                        start = Offset(cx - diagOffset, cy - diagOffset),
-                        end = Offset(cx + diagOffset, cy + diagOffset),
-                        strokeWidth = strokeWidth
-                    )
-                    drawLine(
-                        color = iconColor,
-                        start = Offset(cx + diagOffset, cy - diagOffset),
-                        end = Offset(cx - diagOffset, cy + diagOffset),
-                        strokeWidth = strokeWidth
-                    )
-
-                    if (flashState == FlashState.OFF) {
-                        drawLine(
-                            color = MatrixGreen,
-                            start = Offset(cx - r * 0.9f, cy + r * 0.9f),
-                            end = Offset(cx + r * 0.9f, cy - r * 0.9f),
-                            strokeWidth = 2.0.dp.toPx()
-                        )
-                    }
-                }
-            }
-
-            // HDR Button Box
-            PixelBox(
-                onClick = onHdrClick
-            ) {
-                Text(
-                    text = "HDR",
-                    color = if (isHdrOn) MatrixGreen else MatrixGreenDim,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+        // HDR Box — 48x48dp
+        PixelBox(
+            modifier = Modifier
+                .width(48.dp)
+                .height(48.dp),
+            borderColor = hdrBorderColor,
+            borderWidth = 1.5.dp,
+            backgroundColor = palette.bg,
+            contentPadding = 0.dp,
+            onClick = onHdrClick
+        ) {
+            Text(
+                text = "HDR",
+                color = hdrColor,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }

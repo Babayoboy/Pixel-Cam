@@ -17,9 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
-import dev.joshi.pixelcam.ui.theme.MatrixBg
-import dev.joshi.pixelcam.ui.theme.MatrixGreen
-import dev.joshi.pixelcam.ui.theme.MatrixGreenBright
+import dev.joshi.pixelcam.ui.theme.LocalPixelPalette
 
 @Composable
 fun PixelShutterButton(
@@ -27,18 +25,19 @@ fun PixelShutterButton(
     isRecording: Boolean = false,
     onClick: () -> Unit
 ) {
+    val palette = LocalPixelPalette.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.88f else 1.0f,
+        targetValue = if (isPressed) 0.90f else 1.0f,
         animationSpec = tween(durationMillis = 80),
         label = "shutterScale"
     )
 
     Box(
         modifier = modifier
-            .size(76.dp)
+            .size(84.dp)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -46,32 +45,32 @@ fun PixelShutterButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(76.dp)) {
+        Canvas(modifier = Modifier.size(84.dp)) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            val outerRadius = (size.width / 2f) - 3.dp.toPx()
-            val innerRadius = outerRadius * 0.72f * scale
-            val centerFillRadius = innerRadius * 0.82f
+            val outerRadius = (size.width / 2f) - 2.dp.toPx()
+            val innerRingRadius = outerRadius * 0.78f * scale
+            val centerFillRadius = innerRingRadius * 0.78f
 
             // Outer ring
             drawCircle(
-                color = MatrixGreen,
+                color = palette.fg,
                 center = center,
                 radius = outerRadius,
                 style = Stroke(width = 3.dp.toPx())
             )
 
-            // Inner dark gap ring
+            // Inner background gap ring
             drawCircle(
-                color = MatrixBg,
+                color = palette.bg,
                 center = center,
                 radius = outerRadius - 3.dp.toPx()
             )
 
-            // Outer button ring
+            // Inner concentric ring
             drawCircle(
-                color = MatrixGreen,
+                color = palette.fg,
                 center = center,
-                radius = innerRadius,
+                radius = innerRingRadius,
                 style = Stroke(width = 2.dp.toPx())
             )
 
@@ -79,14 +78,14 @@ fun PixelShutterButton(
                 // Retro stop square in center when recording
                 val stopSize = centerFillRadius * 1.1f
                 drawRect(
-                    color = MatrixGreenBright,
+                    color = palette.fgBright,
                     topLeft = Offset(center.x - stopSize / 2f, center.y - stopSize / 2f),
                     size = Size(stopSize, stopSize)
                 )
             } else {
                 // Solid inner shutter circle
                 drawCircle(
-                    color = if (isPressed) MatrixGreenBright else MatrixGreen,
+                    color = if (isPressed) palette.fgBright else palette.fg,
                     center = center,
                     radius = centerFillRadius
                 )
