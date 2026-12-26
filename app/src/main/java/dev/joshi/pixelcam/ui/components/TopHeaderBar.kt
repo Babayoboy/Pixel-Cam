@@ -24,10 +24,12 @@ fun TopHeaderBar(
     aspectRatioText: String = "3:4",
     timerText: String = "OFF",
     isHdrOn: Boolean = true,
+    isGridOn: Boolean = false,
     onModeClick: () -> Unit = {},
     onAspectClick: () -> Unit = {},
     onTimerClick: () -> Unit = {},
-    onHdrClick: () -> Unit = {}
+    onHdrClick: () -> Unit = {},
+    onGridClick: () -> Unit = {}
 ) {
     val palette = LocalPixelPalette.current
     val isTimerOff = timerText == "OFF"
@@ -35,6 +37,8 @@ fun TopHeaderBar(
     val timerBorderColor = if (isTimerOff) palette.fgDim.copy(alpha = 0.6f) else palette.fg
     val hdrColor = if (isHdrOn) palette.fg else palette.fgDim
     val hdrBorderColor = if (isHdrOn) palette.fg else palette.fgDim.copy(alpha = 0.6f)
+    val gridColor = if (isGridOn) palette.fg else palette.fgDim
+    val gridBorderColor = if (isGridOn) palette.fg else palette.fgDim.copy(alpha = 0.6f)
 
     Row(
         modifier = modifier
@@ -127,6 +131,28 @@ fun TopHeaderBar(
                 text = "HDR",
                 color = hdrColor,
                 fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+
+        // GRID Box — 48x48dp (off by default)
+        PixelBox(
+            modifier = Modifier
+                .width(48.dp)
+                .height(48.dp),
+            borderColor = gridBorderColor,
+            borderWidth = 1.5.dp,
+            backgroundColor = palette.bg,
+            contentPadding = 0.dp,
+            onClick = onGridClick
+        ) {
+            Text(
+                text = "GRID",
+                color = gridColor,
+                fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,

@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import dev.joshi.pixelcam.ui.PixelCamScreen
-import dev.joshi.pixelcam.ui.components.CrtScanlines
 import dev.joshi.pixelcam.ui.components.PixelBox
 import dev.joshi.pixelcam.ui.theme.LocalPixelPalette
 import dev.joshi.pixelcam.ui.theme.PixelCamSettings
@@ -171,11 +170,6 @@ fun CameraPermissionWrapper(
                     )
                 }
             }
-
-            CrtScanlines(
-                lineSpacingDp = 3f,
-                lineColor = palette.scanline
-            )
         }
     }
 }

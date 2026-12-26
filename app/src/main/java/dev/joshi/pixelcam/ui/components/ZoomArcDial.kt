@@ -72,30 +72,31 @@ fun ZoomArcDial(
         val labelWidthPx = with(density) { labelWidthDp.toPx() }
         val labelTopOffsetPx = (arcEndYPx + with(density) { 8.dp.toPx() }).roundToInt()
 
+        fun positionToZoom(x: Float, y: Float): Float {
+            val angleRad = atan2(centerYPx - y, x - centerXPx)
+            val rawDeg = Math.toDegrees(angleRad.toDouble()).toFloat() // -180..180
+            val clampedAngle = when {
+                rawDeg < -90f -> 160f // bottom-left quadrant -> pin to minZoom (0.5)
+                rawDeg < 20f -> 20f   // right & bottom-right quadrant -> pin to maxZoom (5X)
+                rawDeg > 160f -> 160f // far left -> pin to minZoom (0.5)
+                else -> rawDeg
+            }
+            val fraction = (160f - clampedAngle) / 140f
+            return (minZoom + fraction * (maxZoom - minZoom)).coerceIn(minZoom, maxZoom)
+        }
+
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(minZoom, maxZoom, centerXPx, centerYPx) {
                     detectDragGestures { change, _ ->
                         change.consume()
-                        val angleRad = atan2(centerYPx - change.position.y, change.position.x - centerXPx)
-                        var angleDeg = Math.toDegrees(angleRad.toDouble()).toFloat()
-                        if (angleDeg < 0f) angleDeg += 360f
-                        val clampedAngle = angleDeg.coerceIn(20f, 160f)
-                        val fraction = (160f - clampedAngle) / 140f
-                        val newZoom = minZoom + fraction * (maxZoom - minZoom)
-                        onZoomChanged(newZoom.coerceIn(minZoom, maxZoom))
+                        onZoomChanged(positionToZoom(change.position.x, change.position.y))
                     }
                 }
                 .pointerInput(minZoom, maxZoom, centerXPx, centerYPx) {
                     detectTapGestures { position ->
-                        val angleRad = atan2(centerYPx - position.y, position.x - centerXPx)
-                        var angleDeg = Math.toDegrees(angleRad.toDouble()).toFloat()
-                        if (angleDeg < 0f) angleDeg += 360f
-                        val clampedAngle = angleDeg.coerceIn(20f, 160f)
-                        val fraction = (160f - clampedAngle) / 140f
-                        val newZoom = minZoom + fraction * (maxZoom - minZoom)
-                        onZoomChanged(newZoom.coerceIn(minZoom, maxZoom))
+                        onZoomChanged(positionToZoom(position.x, position.y))
                     }
                 }
         ) {

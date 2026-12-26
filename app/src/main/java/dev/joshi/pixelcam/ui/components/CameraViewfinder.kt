@@ -6,12 +6,19 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CaptureRequest
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.CaptureRequestOptions
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
@@ -20,6 +27,7 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.MediaStoreOutputOptions
@@ -53,6 +61,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.joshi.pixelcam.ui.theme.LocalPixelPalette
 import dev.joshi.pixelcam.utils.PixelArtProcessor
+import dev.joshi.pixelcam.utils.RetroCameraEffect
+import dev.joshi.pixelcam.utils.RetroSurfaceProcessor
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -62,6 +72,7 @@ import java.util.concurrent.TimeUnit
 enum class FlashState { OFF, ON, AUTO }
 enum class CameraMode { PHOTO, VIDEO, RETRO }
 
+@OptIn(ExperimentalCamera2Interop::class)
 @Composable
 fun CameraViewfinder(
     modifier: Modifier = Modifier,
@@ -69,12 +80,17 @@ fun CameraViewfinder(
     flashState: FlashState = FlashState.OFF,
     zoomRatio: Float = 1.0f,
     exposureIndex: Int = 0,
+    isHdrOn: Boolean = true,
+    shutterSpeedNs: Long? = null,
+    isoValue: Int? = null,
+    wbModeLabel: String = "WB AUTO",
     isRetroMatrixEnabled: Boolean = true,
     isVideoMode: Boolean = false,
     livePixelWidth: Int? = 140,
     focusRequest: Pair<Offset, Int>? = null,
     greenTintLevel: Int = 10,
-    onCameraReady: (Camera, ImageCapture?, VideoCapture<Recorder>?) -> Unit = { _, _, _ -> }
+    onCameraReady: (Camera, ImageCapture?, VideoCapture<Recorder>?) -> Unit = { _, _, _ -> },
+    onHardwareHdrSupportChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -86,20 +102,32 @@ fun CameraViewfinder(
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
 
     var liveRetroBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var retroProcessor by remember { mutableStateOf<RetroSurfaceProcessor?>(null) }
 
     val executor = remember { Executors.newSingleThreadExecutor() }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
 
     DisposableEffect(Unit) {
         onDispose {
+            retroProcessor?.release()
+            retroProcessor = null
             executor.shutdown()
             analysisExecutor.shutdown()
         }
     }
 
+    // Keep live GPU video shader params in sync without rebinding camera
+    LaunchedEffect(isRetroMatrixEnabled, livePixelWidth, greenTintLevel, retroProcessor) {
+        retroProcessor?.apply {
+            applyMatrixPalette = isRetroMatrixEnabled
+            pixelColumns = (livePixelWidth ?: 0).toFloat()
+            greenTintStrength = greenTintLevel.coerceIn(0, 10) / 10f
+        }
+    }
+
     // Bind Camera Lifecycle dynamically based on previewView, photo vs video mode, live retro filter, and pixel size
     LaunchedEffect(previewView, lensFacing, isVideoMode, isRetroMatrixEnabled, livePixelWidth) {
-        if (livePixelWidth == null) {
+        if (!isRetroMatrixEnabled && livePixelWidth == null) {
             liveRetroBitmap = null
         }
         val pv = previewView ?: return@LaunchedEffect
@@ -114,10 +142,14 @@ fun CameraViewfinder(
 
             try {
                 cameraProvider.unbindAll()
+                retroProcessor?.release()
+                retroProcessor = null
                 preview.setSurfaceProvider(pv.surfaceProvider)
 
-                // ImageAnalysis for Real-Time Live Pixelated / Retro Matrix Viewfinder Preview
-                val shouldAnalyzeLive = livePixelWidth != null
+                val useGpuVideoEffect = isVideoMode && (isRetroMatrixEnabled || livePixelWidth != null)
+
+                // ImageAnalysis for Real-Time Live Pixelated / Retro Matrix Viewfinder Preview (photo modes)
+                val shouldAnalyzeLive = !useGpuVideoEffect && (isRetroMatrixEnabled || livePixelWidth != null)
                 val imageAnalysis = if (shouldAnalyzeLive) {
                     ImageAnalysis.Builder()
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -140,11 +172,19 @@ fun CameraViewfinder(
                                         }
                                     }
                                     val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
+                                    if (rotated !== bmp) bmp.recycle()
+                                    val targetLiveWidth = livePixelWidth ?: rotated.width.coerceAtMost(240)
+                                    val liveAspect = rotated.height.toFloat() / rotated.width.coerceAtLeast(1).toFloat()
+                                    val targetLiveHeight = (targetLiveWidth * liveAspect).toInt().coerceAtLeast(1)
                                     val retroFrame = PixelArtProcessor.processRetroLcdPhoto(
                                         source = rotated,
-                                        pixelWidth = livePixelWidth, // Adjustable pixel size for live preview
-                                        applyMatrixPalette = isRetroMatrixEnabled
+                                        pixelWidth = targetLiveWidth,
+                                        applyMatrixPalette = isRetroMatrixEnabled,
+                                        targetWidth = targetLiveWidth,
+                                        targetHeight = targetLiveHeight,
+                                        bakeGridLines = false
                                     )
+                                    if (retroFrame !== rotated) rotated.recycle()
                                     ContextCompat.getMainExecutor(context).execute {
                                         liveRetroBitmap = retroFrame
                                     }
@@ -171,13 +211,23 @@ fun CameraViewfinder(
                         .build()
                     val vCapture = VideoCapture.withOutput(recorder)
 
-                    val boundCamera = if (imageAnalysis != null) {
+                    val boundCamera = if (useGpuVideoEffect) {
+                        val processor = RetroSurfaceProcessor(
+                            applyMatrixPalette = isRetroMatrixEnabled,
+                            pixelColumns = (livePixelWidth ?: 0).toFloat(),
+                            greenTintStrength = greenTintLevel.coerceIn(0, 10) / 10f
+                        )
+                        retroProcessor = processor
+                        val effect = RetroCameraEffect(processor)
+                        val useCaseGroup = UseCaseGroup.Builder()
+                            .addUseCase(preview)
+                            .addUseCase(vCapture)
+                            .addEffect(effect)
+                            .build()
                         cameraProvider.bindToLifecycle(
                             lifecycleOwner,
                             cameraSelector,
-                            preview,
-                            vCapture,
-                            imageAnalysis
+                            useCaseGroup
                         )
                     } else {
                         cameraProvider.bindToLifecycle(
@@ -269,8 +319,10 @@ fun CameraViewfinder(
         }
     }
 
-    // Update Exposure Compensation with hardware step conversion
-    LaunchedEffect(exposureIndex, camera) {
+    // Update Exposure Compensation with hardware step conversion (active in AE auto mode)
+    LaunchedEffect(exposureIndex, shutterSpeedNs, isoValue, camera) {
+        val isManualExposure = shutterSpeedNs != null || isoValue != null
+        if (isManualExposure) return@LaunchedEffect
         camera?.let { cam ->
             try {
                 val exposureState = cam.cameraInfo.exposureState
@@ -292,6 +344,121 @@ fun CameraViewfinder(
         }
     }
 
+    // Apply Camera2 manual controls: HDR, Shutter Speed, ISO, and White Balance
+    LaunchedEffect(isHdrOn, shutterSpeedNs, isoValue, wbModeLabel, camera) {
+        val cam = camera ?: return@LaunchedEffect
+        try {
+            val c2Info = Camera2CameraInfo.from(cam.cameraInfo)
+            val c2Control = Camera2CameraControl.from(cam.cameraControl)
+
+            val capabilities = c2Info.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+            val supportsManualSensor = capabilities?.contains(
+                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR
+            ) == true
+
+            val sceneModes = c2Info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AVAILABLE_SCENE_MODES)
+            val supportsHdrScene = sceneModes?.contains(CameraCharacteristics.CONTROL_SCENE_MODE_HDR) == true
+            onHardwareHdrSupportChanged(supportsHdrScene)
+
+            val awbModes = c2Info.getCameraCharacteristic(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
+            val exposureRange = c2Info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+            val isoRange = c2Info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+            val tonemapModes = c2Info.getCameraCharacteristic(CameraCharacteristics.TONEMAP_AVAILABLE_TONE_MAP_MODES)
+
+            val optionsBuilder = CaptureRequestOptions.Builder()
+
+            // 1. White Balance
+            val requestedAwb = when (wbModeLabel) {
+                "WB DAY" -> CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT
+                "WB CLOUD" -> CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT
+                "WB TUNG" -> CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT
+                else -> CaptureRequest.CONTROL_AWB_MODE_AUTO
+            }
+            val effectiveAwb = if (awbModes != null && awbModes.contains(requestedAwb)) {
+                requestedAwb
+            } else {
+                CaptureRequest.CONTROL_AWB_MODE_AUTO
+            }
+            optionsBuilder.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, effectiveAwb)
+
+            // 2. Shutter Speed & ISO (requires CONTROL_AE_MODE_OFF + MANUAL_SENSOR)
+            val wantsManualExposure = shutterSpeedNs != null || isoValue != null
+            if (wantsManualExposure && supportsManualSensor) {
+                optionsBuilder.setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AE_MODE,
+                    CaptureRequest.CONTROL_AE_MODE_OFF
+                )
+                val targetExposureNs = shutterSpeedNs ?: 8_000_000L // default 1/125s if only ISO is manual
+                val clampedExposure = if (exposureRange != null) {
+                    targetExposureNs.coerceIn(exposureRange.lower, exposureRange.upper)
+                } else {
+                    targetExposureNs
+                }
+                optionsBuilder.setCaptureRequestOption(
+                    CaptureRequest.SENSOR_EXPOSURE_TIME,
+                    clampedExposure
+                )
+
+                val targetIso = isoValue ?: 400 // sensible mid ISO if only shutter is manual
+                val clampedIso = if (isoRange != null) {
+                    targetIso.coerceIn(isoRange.lower, isoRange.upper)
+                } else {
+                    targetIso
+                }
+                optionsBuilder.setCaptureRequestOption(
+                    CaptureRequest.SENSOR_SENSITIVITY,
+                    clampedIso
+                )
+            } else {
+                optionsBuilder.setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AE_MODE,
+                    CaptureRequest.CONTROL_AE_MODE_ON
+                )
+            }
+
+            // 3. HDR (scene mode + tone mapping when not overriding AE manually)
+            if (isHdrOn && supportsHdrScene && !(wantsManualExposure && supportsManualSensor)) {
+                optionsBuilder.setCaptureRequestOption(
+                    CaptureRequest.CONTROL_MODE,
+                    CaptureRequest.CONTROL_MODE_USE_SCENE_MODE
+                )
+                optionsBuilder.setCaptureRequestOption(
+                    CaptureRequest.CONTROL_SCENE_MODE,
+                    CaptureRequest.CONTROL_SCENE_MODE_HDR
+                )
+                if (tonemapModes?.contains(CaptureRequest.TONEMAP_MODE_HIGH_QUALITY) == true) {
+                    optionsBuilder.setCaptureRequestOption(
+                        CaptureRequest.TONEMAP_MODE,
+                        CaptureRequest.TONEMAP_MODE_HIGH_QUALITY
+                    )
+                }
+            } else {
+                optionsBuilder.setCaptureRequestOption(
+                    CaptureRequest.CONTROL_MODE,
+                    CaptureRequest.CONTROL_MODE_AUTO
+                )
+                optionsBuilder.setCaptureRequestOption(
+                    CaptureRequest.CONTROL_SCENE_MODE,
+                    CaptureRequest.CONTROL_SCENE_MODE_DISABLED
+                )
+                if (tonemapModes?.contains(CaptureRequest.TONEMAP_MODE_FAST) == true && !isHdrOn) {
+                    optionsBuilder.setCaptureRequestOption(
+                        CaptureRequest.TONEMAP_MODE,
+                        CaptureRequest.TONEMAP_MODE_FAST
+                    )
+                }
+            }
+
+            c2Control.setCaptureRequestOptions(optionsBuilder.build())
+            Log.d(
+                "CameraViewfinder",
+                "Applied Camera2 options: hdr=$isHdrOn(hw=$supportsHdrScene) shutter=$shutterSpeedNs iso=$isoValue manual=$supportsManualSensor wb=$wbModeLabel"
+            )
+        } catch (e: Exception) {
+            Log.e("CameraViewfinder", "Failed to apply Camera2 capture request options", e)
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -303,8 +470,8 @@ fun CameraViewfinder(
             }
         )
 
-        // REAL-TIME LIVE PIXELATED / RETRO MATRIX PREVIEW LAYER
-        if (livePixelWidth != null && liveRetroBitmap != null) {
+        // REAL-TIME LIVE PIXELATED / RETRO MATRIX PREVIEW LAYER (photo modes; video modes use GPU CameraEffect)
+        if (!isVideoMode && (isRetroMatrixEnabled || livePixelWidth != null) && liveRetroBitmap != null) {
             Image(
                 bitmap = liveRetroBitmap!!.asImageBitmap(),
                 contentDescription = "Live Retro Matrix Preview",
@@ -314,7 +481,7 @@ fun CameraViewfinder(
             )
         }
 
-        if (isRetroMatrixEnabled) {
+        if (isRetroMatrixEnabled && !isVideoMode) {
             val tintAlpha = 0.04f + (greenTintLevel.coerceIn(0, 10) / 10f) * 0.14f
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawRect(

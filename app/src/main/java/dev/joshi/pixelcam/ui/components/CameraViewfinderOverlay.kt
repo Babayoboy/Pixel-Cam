@@ -43,6 +43,7 @@ fun CameraViewfinderOverlay(
     isRecording: Boolean = false,
     recordingTimeText: String = "00:00",
     timerCountdownText: String? = null,
+    showGrid: Boolean = false,
     onTapToFocus: (Offset) -> Unit = {},
     onFlashClick: () -> Unit = {},
     onPixelSizeClick: () -> Unit = {},
@@ -74,35 +75,37 @@ fun CameraViewfinderOverlay(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val width = size.width
             val height = size.height
-            val gridStroke = 1.dp.toPx()
+            if (showGrid) {
+                val gridStroke = 1.dp.toPx()
 
-            // Vertical rule-of-thirds lines
-            drawLine(
-                color = palette.gridLine,
-                start = Offset(width / 3f, 0f),
-                end = Offset(width / 3f, height),
-                strokeWidth = gridStroke
-            )
-            drawLine(
-                color = palette.gridLine,
-                start = Offset((2f * width) / 3f, 0f),
-                end = Offset((2f * width) / 3f, height),
-                strokeWidth = gridStroke
-            )
+                // Vertical rule-of-thirds lines
+                drawLine(
+                    color = palette.gridLine,
+                    start = Offset(width / 3f, 0f),
+                    end = Offset(width / 3f, height),
+                    strokeWidth = gridStroke
+                )
+                drawLine(
+                    color = palette.gridLine,
+                    start = Offset((2f * width) / 3f, 0f),
+                    end = Offset((2f * width) / 3f, height),
+                    strokeWidth = gridStroke
+                )
 
-            // Horizontal rule-of-thirds lines
-            drawLine(
-                color = palette.gridLine,
-                start = Offset(0f, height / 3f),
-                end = Offset(width, height / 3f),
-                strokeWidth = gridStroke
-            )
-            drawLine(
-                color = palette.gridLine,
-                start = Offset(0f, (2f * height) / 3f),
-                end = Offset(width, (2f * height) / 3f),
-                strokeWidth = gridStroke
-            )
+                // Horizontal rule-of-thirds lines
+                drawLine(
+                    color = palette.gridLine,
+                    start = Offset(0f, height / 3f),
+                    end = Offset(width, height / 3f),
+                    strokeWidth = gridStroke
+                )
+                drawLine(
+                    color = palette.gridLine,
+                    start = Offset(0f, (2f * height) / 3f),
+                    end = Offset(width, (2f * height) / 3f),
+                    strokeWidth = gridStroke
+                )
+            }
 
             // Centered / tapped 90dp focus square
             val centerOffset = focusPoint ?: Offset(width / 2f, height / 2f)

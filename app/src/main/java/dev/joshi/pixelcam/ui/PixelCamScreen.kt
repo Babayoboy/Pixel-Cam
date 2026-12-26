@@ -51,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.joshi.pixelcam.ui.components.CameraViewfinder
 import dev.joshi.pixelcam.ui.components.CameraViewfinderOverlay
-import dev.joshi.pixelcam.ui.components.CrtScanlines
 import dev.joshi.pixelcam.ui.components.FlashState
 import dev.joshi.pixelcam.ui.components.MiddleParamsBar
 import dev.joshi.pixelcam.ui.components.PixelBox
@@ -66,8 +65,10 @@ import dev.joshi.pixelcam.ui.theme.PixelCamSettings
 import dev.joshi.pixelcam.ui.theme.PixelCamTheme
 import dev.joshi.pixelcam.ui.theme.ThemeMode
 import dev.joshi.pixelcam.utils.PixelArtProcessor
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Composable
@@ -84,6 +85,7 @@ fun PixelCamScreen(
     var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
     var flashState by remember { mutableStateOf(FlashState.OFF) }
     var isHdrOn by remember { mutableStateOf(value = true) }
+    var isGridOn by remember { mutableStateOf(value = false) }
 
     // Aspect Ratio State
     var aspectRatioIndex by remember { mutableIntStateOf(0) }
@@ -127,10 +129,12 @@ fun PixelCamScreen(
     val currentPixelSize = pixelSizeOptions[pixelSizeIndex % pixelSizeOptions.size]
 
     var shutterSpeedIndex by remember { mutableIntStateOf(0) }
-    val shutterSpeeds = listOf("1/125", "1/250", "1/500", "1/60", "1/30")
+    val shutterSpeeds = listOf("AUTO", "1/125", "1/250", "1/500", "1/60", "1/30")
+    val shutterSpeedNsValues = listOf<Long?>(null, 8_000_000L, 4_000_000L, 2_000_000L, 16_666_667L, 33_333_333L)
 
     var isoIndex by remember { mutableIntStateOf(0) }
-    val isos = listOf("ISO 100", "ISO 200", "ISO 400", "ISO 800", "ISO AUTO")
+    val isos = listOf("ISO AUTO", "ISO 100", "ISO 200", "ISO 400", "ISO 800")
+    val isoValues = listOf<Int?>(null, 100, 200, 400, 800)
 
     var evIndex by remember { mutableIntStateOf(2) } // default +0.0
     val evValues = listOf("EV -2.0", "EV -1.0", "EV +0.0", "EV +1.0", "EV +2.0")
@@ -138,6 +142,8 @@ fun PixelCamScreen(
 
     var wbIndex by remember { mutableIntStateOf(0) }
     val wbValues = listOf("WB AUTO", "WB DAY", "WB CLOUD", "WB TUNG")
+
+    var hardwareHdrSupported by remember { mutableStateOf(true) }
 
     var zoomRatio by remember { mutableFloatStateOf(1.0f) }
     var capturedPhoto by remember { mutableStateOf<Bitmap?>(null) }
@@ -195,6 +201,7 @@ fun PixelCamScreen(
                 aspectRatioText = currentAspectRatio,
                 timerText = currentTimerOption,
                 isHdrOn = isHdrOn,
+                isGridOn = isGridOn,
                 onModeClick = {
                     if (isRecording) {
                         activeRecording?.stop()
@@ -211,6 +218,9 @@ fun PixelCamScreen(
                 },
                 onHdrClick = {
                     isHdrOn = !isHdrOn
+                },
+                onGridClick = {
+                    isGridOn = !isGridOn
                 }
             )
 
@@ -240,6 +250,10 @@ fun PixelCamScreen(
                         flashState = flashState,
                         zoomRatio = zoomRatio,
                         exposureIndex = evIndexes[evIndex],
+                        isHdrOn = isHdrOn,
+                        shutterSpeedNs = shutterSpeedNsValues[shutterSpeedIndex],
+                        isoValue = isoValues[isoIndex],
+                        wbModeLabel = wbValues[wbIndex],
                         isRetroMatrixEnabled = currentMode.contains("RETRO"),
                         isVideoMode = isVideoMode,
                         livePixelWidth = currentPixelSize.liveWidth,
@@ -249,6 +263,9 @@ fun PixelCamScreen(
                             cameraRef = camera
                             imageCaptureRef = capture
                             videoCaptureRef = video
+                        },
+                        onHardwareHdrSupportChanged = { supported ->
+                            hardwareHdrSupported = supported
                         }
                     )
 
@@ -259,6 +276,7 @@ fun PixelCamScreen(
                         isRecording = isRecording,
                         recordingTimeText = recordingTimeText,
                         timerCountdownText = countdownValue?.toString(),
+                        showGrid = isGridOn,
                         onTapToFocus = { offset ->
                             focusRequest = offset to ((focusRequest?.second ?: 0) + 1)
                         },
@@ -375,30 +393,46 @@ fun PixelCamScreen(
                                 capturePhoto(context, lensFacing, imageCaptureRef) { rawBitmap ->
                                     val isRetroMode = currentMode.contains("RETRO")
                                     val capturePixelWidth = currentPixelSize.captureWidth
-                                    val processedBitmap = when {
-                                        capturePixelWidth == null && !isRetroMode -> rawBitmap
-                                        capturePixelWidth == null && isRetroMode -> {
-                                            PixelArtProcessor.processRetroLcdPhoto(
-                                                source = rawBitmap,
-                                                pixelWidth = rawBitmap.width,
-                                                applyMatrixPalette = true
-                                            )
+                                    val useSoftwareHdr = isHdrOn && !hardwareHdrSupported
+                                    coroutineScope.launch {
+                                        val (processedBitmap, savedUri) = withContext(Dispatchers.Default) {
+                                            val hdrAdjustedBitmap = if (useSoftwareHdr) {
+                                                PixelArtProcessor.applySoftwareHdr(rawBitmap)
+                                            } else {
+                                                rawBitmap
+                                            }
+                                            val processed = when {
+                                                capturePixelWidth == null && !isRetroMode -> hdrAdjustedBitmap
+                                                capturePixelWidth == null && isRetroMode -> {
+                                                    PixelArtProcessor.processRetroLcdPhoto(
+                                                        source = hdrAdjustedBitmap,
+                                                        pixelWidth = hdrAdjustedBitmap.width,
+                                                        applyMatrixPalette = true
+                                                    )
+                                                }
+                                                else -> {
+                                                    PixelArtProcessor.processRetroLcdPhoto(
+                                                        source = hdrAdjustedBitmap,
+                                                        pixelWidth = capturePixelWidth!!,
+                                                        applyMatrixPalette = isRetroMode
+                                                    )
+                                                }
+                                            }
+                                            if (hdrAdjustedBitmap !== rawBitmap && hdrAdjustedBitmap !== processed) {
+                                                hdrAdjustedBitmap.recycle()
+                                            }
+                                            val uri = withContext(Dispatchers.IO) {
+                                                PixelArtProcessor.saveBitmapToGallery(context, processed)
+                                            }
+                                            processed to uri
                                         }
-                                        else -> {
-                                            PixelArtProcessor.processRetroLcdPhoto(
-                                                source = rawBitmap,
-                                                pixelWidth = capturePixelWidth!!,
-                                                applyMatrixPalette = isRetroMode
-                                            )
+                                        capturedPhoto = processedBitmap
+                                        isShutterFlashing = false
+                                        if (savedUri != null) {
+                                            Toast.makeText(context, "Photo saved to Gallery!", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, "Photo saved!", Toast.LENGTH_SHORT).show()
                                         }
-                                    }
-                                    val savedUri = PixelArtProcessor.saveBitmapToGallery(context, processedBitmap)
-                                    capturedPhoto = processedBitmap
-                                    isShutterFlashing = false
-                                    if (savedUri != null) {
-                                        Toast.makeText(context, "Photo saved to Gallery!", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        Toast.makeText(context, "Photo saved!", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             }
@@ -569,12 +603,6 @@ fun PixelCamScreen(
                 }
             }
         }
-
-        // 8. Retro CRT / LCD Grid Scanline Overlay across screen
-        CrtScanlines(
-            lineSpacingDp = 3f,
-            lineColor = palette.scanline
-        )
     }
 }
 
